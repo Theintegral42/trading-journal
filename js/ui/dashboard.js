@@ -15,6 +15,19 @@ function Kpi({ label, value, tone = "", sub }) {
 
 const tone = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 
+// Filtre avec libellé intégré (Period / Setup / Side) ; surligné quand il est actif.
+function Filter({ label, value, options, onChange }) {
+  return html`<label class="filter ${value !== "All" ? "on" : ""}">
+    <span class="filter-l">${label}</span>
+    <select value=${value} onChange=${(e) => onChange(e.target.value)} aria-label=${label}>
+      ${options.map((o) => {
+        const v = typeof o === "object" ? o.value : o;
+        return html`<option value=${v} selected=${v === value}>${typeof o === "object" ? o.label : o}</option>`;
+      })}
+    </select>
+  </label>`;
+}
+
 export function DashboardView() {
   const s = useStore();
   const d = s.data;
@@ -40,13 +53,16 @@ export function DashboardView() {
   const eq = rows.map((r) => (cum += num(r.PnL)));
   const dd = rows.map((r, i) => ((peak = Math.max(peak, eq[i])), eq[i] - peak));
 
+  const anyFilter = period !== "All" || setup !== "All" || dir !== "All";
+  const filters = html`<div class="filters">
+    <${Filter} label="Period" value=${period} onChange=${setPeriod} options=${[{ value: "All", label: "All time" }, "This Week", "This Month", "Last 30 days", "YTD"]} />
+    <${Filter} label="Setup" value=${setup} onChange=${setSetup} options=${setups.map((x) => (x === "All" ? { value: "All", label: "All setups" } : x))} />
+    <${Filter} label="Side" value=${dir} onChange=${setDir} options=${[{ value: "All", label: "Buy & Sell" }, "Buy", "Sell"]} />
+    ${anyFilter && html`<button class="btn small" onClick=${() => { setPeriod("All"); setSetup("All"); setDir("All"); }}><${Icon} name="x" size=${14} />Reset</button>`}
+  </div>`;
   const header = html`<div class="page-head">
-    <div><h1>Dashboard</h1><div class="muted">${log}${setup !== "All" ? " · " + setup : ""}${period !== "All" ? " · " + period : ""}</div></div>
-    <div class="row gap wrap">
-      <${Select} value=${period} onChange=${setPeriod} options=${["All", "This Week", "This Month", "Last 30 days", "YTD"]} aria-label="Period" />
-      <${Select} value=${setup} onChange=${setSetup} options=${setups} aria-label="Setup" />
-      <${Select} value=${dir} onChange=${setDir} options=${["All", "Buy", "Sell"]} aria-label="Direction" />
-    </div>
+    <div><h1>Dashboard</h1><div class="muted">${log}${setup !== "All" ? " · " + setup : ""}${period !== "All" ? " · " + period : ""}${dir !== "All" ? " · " + dir : ""}</div></div>
+    ${filters}
   </div>`;
 
   if (!sorted.length || !rows.length) {
