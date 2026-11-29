@@ -25,35 +25,34 @@ const CURVE_PERIODS = [
   { value: "Custom", label: "Custom" },
 ];
 
-const MONTH = (t) => new Date(t).toLocaleDateString("en-US", { month: "short" });
-// Axe du bas de l'Equity curve : dates proportionnelles au temps. Période courte : repères en jours ; sinon : mois
-// (l'année est ajoutée au premier repère et en janvier).
-function timeAxis(min, max) {
-  const DAY = 86400000;
-  const span = (max - min) / DAY;
-  const ticks = [];
-  let fmt;
-  if (span <= 62) {
-    const step = Math.max(1, Math.ceil(span / 8));
-    const t = new Date(min);
-    t.setHours(0, 0, 0, 0);
-    for (; t.getTime() <= max; t.setDate(t.getDate() + step)) if (t.getTime() >= min) ticks.push(t.getTime());
-    fmt = (v) => new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  } else {
-    const step = Math.max(1, Math.ceil(span / 30.4 / 12));
-    const d0 = new Date(min);
-    const t = new Date(d0.getFullYear(), d0.getMonth() + (d0.getDate() > 1 || d0.getHours() ? 1 : 0), 1);
-    for (; t.getTime() <= max; t.setMonth(t.getMonth() + step)) ticks.push(t.getTime());
-    fmt = (v) => (v === ticks[0] || new Date(v).getMonth() === 0 ? `${MONTH(v)} ${new Date(v).getFullYear()}` : MONTH(v));
-  }
+// Axe du bas de l'Equity curve : même distance entre chaque trade (position = numéro du trade), avec en repère le
+// mois du premier trade de chaque mois. Période courte (~2 mois ou moins) : repères en jours. L'année est ajoutée
+// au premier repère et en janvier.
+function tradeAxis(rows) {
+  const n = rows.length;
+  const days = rows.map(dayOf);
+  const span = n ? (parseDate(days[n - 1]) - parseDate(days[0])) / 86400000 : 0;
+  const byMonth = span > 62;
+  const key = (i) => (byMonth ? days[i].slice(0, 7) : days[i]);
+  let marks = []; // index du premier trade de chaque mois (ou jour)
+  for (let i = 0; i < n; i++) if (i === 0 || key(i) !== key(i - 1)) marks.push(i);
+  const maxTicks = byMonth ? 12 : 8;
+  const step = Math.max(1, Math.ceil(marks.length / maxTicks));
+  marks = marks.filter((_, j) => j % step === 0);
+  const fmt = (i) => {
+    const d = parseDate(days[i]);
+    if (!byMonth) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const m = d.toLocaleDateString("en-US", { month: "short" });
+    return i === marks[0] || d.getMonth() === 0 ? `${m} ${d.getFullYear()}` : m;
+  };
   return {
     type: "linear",
-    min,
-    max,
+    min: -0.4,
+    max: Math.max(n - 1, 0) + 0.4,
     grid: { display: false },
     border: { display: false },
-    afterBuildTicks: (scale) => { scale.ticks = ticks.map((value) => ({ value })); },
-    ticks: { color: "#8b93a7", autoSkip: false, maxRotation: 0, callback: (v) => fmt(v) },
+    afterBuildTicks: (scale) => { scale.ticks = marks.map((value) => ({ value })); },
+    ticks: { color: "#8b93a7", autoSkip: false, maxRotation: 0, callback: (v) => fmt(Math.round(v)) },
   };
 }
 
@@ -141,20 +140,14 @@ export function DashboardView() {
   const [lo, hi] = cFrom <= cTo ? [cFrom, cTo] : [cTo, cFrom];
   // Période choisie en glissant sur le graphique -> passe en "Custom" avec ces dates (bornées aux trades)
   const pickRange = (a, b) => {
-    const f = (ts) => fmtDate(new Date(ts));
-    setCurveFrom(f(a) < firstDay ? firstDay : f(a));
-    setCurveTo(f(b) > lastDay ? lastDay : f(b));
+    // a et b = positions sur l'axe (numéros de trades) : on prend la date des trades les plus proches
+    const at = (v) => crows[Math.min(Math.max(Math.round(v), 0), crows.length - 1)];
+    setCurveFrom(dayOf(at(a)));
+    setCurveTo(dayOf(at(b)));
     setCurvePeriod("Custom");
   };
   const crows = curvePeriod === "Custom" ? sorted.filter((r) => dayOf(r) >= lo && dayOf(r) <= hi) : periodFilter(sorted, curvePeriod);
   const curvePnl = crows.reduce((a, r) => a + num(r.PnL), 0);
-  // Position horizontale de chaque trade = sa date ; plusieurs trades le même jour sont répartis dans la journée.
-  const DAYMS = 86400000;
-  const perDay = {}, seenDay = {};
-  crows.forEach((r) => { const k = dayOf(r); perDay[k] = (perDay[k] || 0) + 1; });
-  const xs = crows.map((r) => { const k = dayOf(r); const i = (seenDay[k] = (seenDay[k] || 0) + 1); return parseDate(k).getTime() + (i / (perDay[k] + 1)) * DAYMS * 0.8; });
-  const xMin = xs.length ? xs[0] - DAYMS * 0.5 : 0;
-  const xMax = xs.length ? xs[xs.length - 1] + DAYMS * 0.5 : 1;
 
   const target = log !== "Main" ? num(d.log_targets[log], 9000) : 0;
   const progress = target > 0 ? Math.min(Math.max(allStats.total / target, 0), 1) : 0;
@@ -244,13 +237,13 @@ export function DashboardView() {
           data=${{
             datasets: [
               {
-                data: eq.map((v, i) => ({ x: xs[i], y: round2(v * F) })),
+                data: eq.map((v, i) => ({ x: i, y: round2(v * F) })),
                 borderColor: BLUE,
                 borderWidth: 2,
                 pointRadius: crows.length > 80 ? 0 : 3,
                 pointHoverRadius: 5,
                 pointBackgroundColor: BLUE,
-                cubicInterpolationMode: "monotone", // courbe lisse sans dépassements entre points espacés dans le temps
+                tension: 0.3, // courbe adoucie
                 fill: true,
                 backgroundColor: (c) => {
                   const a = c.chart.chartArea;
@@ -269,7 +262,7 @@ export function DashboardView() {
               legend: { display: false },
               tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].dataIndex + 1} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
             },
-            scales: { x: timeAxis(xMin, xMax), y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
+            scales: { x: tradeAxis(crows), y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
           }}
         />`}
         ${crows.length > 0 && html`<div class="muted small-t curve-tip">Tip: drag across the chart to zoom on a period.</div>`}
