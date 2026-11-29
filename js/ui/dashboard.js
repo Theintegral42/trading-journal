@@ -1,7 +1,7 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
 import { computeStats, groupStats, periodFilter, dayOf, normDirection } from "../data.js";
-import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, todayStr, addDays } from "../util.js";
+import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, todayStr, addDays, fmtDate } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
 import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
 import { LogPicker, currentLog } from "./tradelog.js";
@@ -25,6 +25,100 @@ const CURVE_PERIODS = [
   { value: "Custom", label: "Custom" },
 ];
 
+const MONTH = (t) => new Date(t).toLocaleDateString("en-US", { month: "short" });
+// Axe du bas de l'Equity curve : dates proportionnelles au temps. Période courte : repères en jours ; sinon : mois
+// (l'année est ajoutée au premier repère et en janvier).
+function timeAxis(min, max) {
+  const DAY = 86400000;
+  const span = (max - min) / DAY;
+  const ticks = [];
+  let fmt;
+  if (span <= 62) {
+    const step = Math.max(1, Math.ceil(span / 8));
+    const t = new Date(min);
+    t.setHours(0, 0, 0, 0);
+    for (; t.getTime() <= max; t.setDate(t.getDate() + step)) if (t.getTime() >= min) ticks.push(t.getTime());
+    fmt = (v) => new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  } else {
+    const step = Math.max(1, Math.ceil(span / 30.4 / 12));
+    const d0 = new Date(min);
+    const t = new Date(d0.getFullYear(), d0.getMonth() + (d0.getDate() > 1 || d0.getHours() ? 1 : 0), 1);
+    for (; t.getTime() <= max; t.setMonth(t.getMonth() + step)) ticks.push(t.getTime());
+    fmt = (v) => (v === ticks[0] || new Date(v).getMonth() === 0 ? `${MONTH(v)} ${new Date(v).getFullYear()}` : MONTH(v));
+  }
+  return {
+    type: "linear",
+    min,
+    max,
+    grid: { display: false },
+    border: { display: false },
+    afterBuildTicks: (scale) => { scale.ticks = ticks.map((value) => ({ value })); },
+    ticks: { color: "#8b93a7", autoSkip: false, maxRotation: 0, callback: (v) => fmt(v) },
+  };
+}
+
+// Sélection d'une période en glissant la souris sur le graphique : onPick(tsDébut, tsFin).
+// (souris uniquement : au doigt, le glissement fait défiler la page — utiliser alors les champs de date)
+function dragSelect(onPick) {
+  return {
+    id: "dragSelect",
+    afterInit(chart) {
+      const cv = chart.canvas;
+      const st = { on: false, x0: 0, x1: 0 };
+      chart.$drag = st;
+      const clampX = (e) => Math.min(Math.max(e.clientX - cv.getBoundingClientRect().left, chart.chartArea.left), chart.chartArea.right);
+      const down = (e) => {
+        if (e.pointerType === "touch" || e.button !== 0) return;
+        const a = chart.chartArea;
+        const y = e.clientY - cv.getBoundingClientRect().top;
+        if (y < a.top || y > a.bottom) return;
+        st.on = true;
+        st.x0 = st.x1 = clampX(e);
+        try { cv.setPointerCapture(e.pointerId); } catch {}
+      };
+      const move = (e) => { if (st.on) { st.x1 = clampX(e); chart.draw(); } };
+      const up = (e) => {
+        if (!st.on) return;
+        st.on = false;
+        st.x1 = clampX(e);
+        chart.draw();
+        if (Math.abs(st.x1 - st.x0) > 8) {
+          const sx = chart.scales.x;
+          onPick(sx.getValueForPixel(Math.min(st.x0, st.x1)), sx.getValueForPixel(Math.max(st.x0, st.x1)));
+        }
+      };
+      const cancel = () => { st.on = false; chart.draw(); };
+      cv.addEventListener("pointerdown", down);
+      cv.addEventListener("pointermove", move);
+      cv.addEventListener("pointerup", up);
+      cv.addEventListener("pointercancel", cancel);
+      cv.style.cursor = "crosshair";
+      chart.$dragOff = () => {
+        cv.removeEventListener("pointerdown", down);
+        cv.removeEventListener("pointermove", move);
+        cv.removeEventListener("pointerup", up);
+        cv.removeEventListener("pointercancel", cancel);
+      };
+    },
+    afterDestroy(chart) {
+      chart.$dragOff?.();
+    },
+    afterDatasetsDraw(chart) {
+      const st = chart.$drag;
+      if (!st || !st.on) return;
+      const { ctx, chartArea: a } = chart;
+      const x = Math.min(st.x0, st.x1);
+      ctx.save();
+      ctx.fillStyle = "rgba(96,165,250,0.18)";
+      ctx.strokeStyle = "rgba(96,165,250,0.8)";
+      ctx.lineWidth = 1;
+      ctx.fillRect(x, a.top, Math.abs(st.x1 - st.x0), a.bottom - a.top);
+      ctx.strokeRect(x + 0.5, a.top, Math.abs(st.x1 - st.x0), a.bottom - a.top);
+      ctx.restore();
+    },
+  };
+}
+
 export function DashboardView() {
   const s = useStore();
   const d = s.data;
@@ -45,8 +139,22 @@ export function DashboardView() {
   const cFrom = curveFrom || firstDay;
   const cTo = curveTo || lastDay;
   const [lo, hi] = cFrom <= cTo ? [cFrom, cTo] : [cTo, cFrom];
+  // Période choisie en glissant sur le graphique -> passe en "Custom" avec ces dates (bornées aux trades)
+  const pickRange = (a, b) => {
+    const f = (ts) => fmtDate(new Date(ts));
+    setCurveFrom(f(a) < firstDay ? firstDay : f(a));
+    setCurveTo(f(b) > lastDay ? lastDay : f(b));
+    setCurvePeriod("Custom");
+  };
   const crows = curvePeriod === "Custom" ? sorted.filter((r) => dayOf(r) >= lo && dayOf(r) <= hi) : periodFilter(sorted, curvePeriod);
   const curvePnl = crows.reduce((a, r) => a + num(r.PnL), 0);
+  // Position horizontale de chaque trade = sa date ; plusieurs trades le même jour sont répartis dans la journée.
+  const DAYMS = 86400000;
+  const perDay = {}, seenDay = {};
+  crows.forEach((r) => { const k = dayOf(r); perDay[k] = (perDay[k] || 0) + 1; });
+  const xs = crows.map((r) => { const k = dayOf(r); const i = (seenDay[k] = (seenDay[k] || 0) + 1); return parseDate(k).getTime() + (i / (perDay[k] + 1)) * DAYMS * 0.8; });
+  const xMin = xs.length ? xs[0] - DAYMS * 0.5 : 0;
+  const xMax = xs.length ? xs[xs.length - 1] + DAYMS * 0.5 : 1;
 
   const target = log !== "Main" ? num(d.log_targets[log], 9000) : 0;
   const progress = target > 0 ? Math.min(Math.max(allStats.total / target, 0), 1) : 0;
@@ -132,17 +240,17 @@ export function DashboardView() {
           : html`<${ChartCanvas}
           type="line"
           height=${300}
+          plugins=${[dragSelect(pickRange)]}
           data=${{
-            labels: crows.map((r, i) => i + 1),
             datasets: [
               {
-                data: eq.map((v) => round2(v * F)),
+                data: eq.map((v, i) => ({ x: xs[i], y: round2(v * F) })),
                 borderColor: BLUE,
                 borderWidth: 2,
                 pointRadius: crows.length > 80 ? 0 : 3,
                 pointHoverRadius: 5,
                 pointBackgroundColor: BLUE,
-                tension: 0.25,
+                cubicInterpolationMode: "monotone", // courbe lisse sans dépassements entre points espacés dans le temps
                 fill: true,
                 backgroundColor: (c) => {
                   const a = c.chart.chartArea;
@@ -156,14 +264,15 @@ export function DashboardView() {
             ],
           }}
           options=${{
-            interaction: { mode: "index", intersect: false },
+            interaction: { mode: "nearest", axis: "x", intersect: false },
             plugins: {
               legend: { display: false },
-              tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].label} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
+              tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].dataIndex + 1} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
             },
-            scales: { x: { ...axis, grid: { display: false }, ticks: { ...axis.ticks, maxTicksLimit: 8 } }, y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
+            scales: { x: timeAxis(xMin, xMax), y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
           }}
         />`}
+        ${crows.length > 0 && html`<div class="muted small-t curve-tip">Tip: drag across the chart to zoom on a period.</div>`}
       <//>
 
       <${Card} title="Calendar" actions=${html`<button class="icon-btn" disabled=${mi <= 0} onClick=${() => setMonth(months[mi - 1])} aria-label="Previous month"><${Icon} name="left" /></button><button class="icon-btn" disabled=${mi >= months.length - 1} onClick=${() => setMonth(months[mi + 1])} aria-label="Next month"><${Icon} name="right" /></button>`}>

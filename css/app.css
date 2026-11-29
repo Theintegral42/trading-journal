@@ -228,6 +228,8 @@ input.date { width: auto; }
 .tick.static { cursor: default; }
 /* dashboard filters */
 .curve-sum { white-space: nowrap; }
+.curve-tip { margin-top: 6px; }
+@media (pointer: coarse) { .curve-tip { display: none; } }
 .curve-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; }
 .curve-range label { display: grid; gap: 4px; }
 .curve-range .input { width: auto; padding: 6px 10px; font-size: 0.85rem; }
