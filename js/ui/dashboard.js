@@ -3,7 +3,7 @@ import { useStore, mutate, mainRows } from "../store.js";
 import { computeStats, groupStats, periodFilter, dayOf, normDirection } from "../data.js";
 import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, todayStr, addDays } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
-import { Icon, Card, Select, Empty, ChartCanvas } from "./components.js";
+import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
 import { LogPicker, currentLog } from "./tradelog.js";
 
 const GREEN = "#22c55e", RED = "#ef4444", BLUE = "#60a5fa", GRID = "rgba(255,255,255,0.06)";
@@ -15,59 +15,46 @@ function Kpi({ label, value, tone = "", sub }) {
 
 const tone = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 
-// Filtre avec libellé intégré (Period / Setup / Side) ; surligné quand il est actif.
-function Filter({ label, value, options, onChange }) {
-  return html`<label class="filter ${value !== "All" ? "on" : ""}">
-    <span class="filter-l">${label}</span>
-    <select value=${value} onChange=${(e) => onChange(e.target.value)} aria-label=${label}>
-      ${options.map((o) => {
-        const v = typeof o === "object" ? o.value : o;
-        return html`<option value=${v} selected=${v === value}>${typeof o === "object" ? o.label : o}</option>`;
-      })}
-    </select>
-  </label>`;
-}
+// Périodes du graphique Equity curve (seul endroit où l'on isole une période).
+const CURVE_PERIODS = [
+  { value: "All", label: "All" },
+  { value: "YTD", label: "YTD" },
+  { value: "Last 30 days", label: "30D" },
+  { value: "This Month", label: "Month" },
+  { value: "This Week", label: "Week" },
+];
 
 export function DashboardView() {
   const s = useStore();
   const d = s.data;
   const log = currentLog(s);
-  const [period, setPeriod] = useState("All");
-  const [setup, setSetup] = useState("All");
-  const [dir, setDir] = useState("All");
+  const [curvePeriod, setCurvePeriod] = useState("All"); // période de l'Equity curve uniquement
   const [month, setMonth] = useState(null);
 
   const all = (log === "Main" ? mainRows() : d.trade_logs[log] || []).filter((r) => dayOf(r));
   const sorted = all.map((r, i) => ({ r, i })).sort((a, b) => dayOf(a.r).localeCompare(dayOf(b.r)) || a.i - b.i).map((x) => x.r);
-  const setups = ["All", ...[...new Set(sorted.map((r) => r.Setup).filter(Boolean))].sort()];
-  let rows = periodFilter(sorted, period);
-  if (setup !== "All") rows = rows.filter((r) => r.Setup === setup);
-  if (dir !== "All") rows = rows.filter((r) => normDirection(r.Direction) === dir);
+  const rows = sorted; // le dashboard porte toujours sur tout le log (pas de filtre global)
   const st = computeStats(rows);
-  const allStats = computeStats(sorted);
+  const allStats = st;
+  const crows = periodFilter(sorted, curvePeriod); // trades de la période choisie pour l'Equity curve
+  const curvePnl = crows.reduce((a, r) => a + num(r.PnL), 0);
 
   const target = log !== "Main" ? num(d.log_targets[log], 9000) : 0;
   const progress = target > 0 ? Math.min(Math.max(allStats.total / target, 0), 1) : 0;
 
   let cum = 0, peak = 0;
-  const eq = rows.map((r) => (cum += num(r.PnL)));
-  const dd = rows.map((r, i) => ((peak = Math.max(peak, eq[i])), eq[i] - peak));
+  const eq = crows.map((r) => (cum += num(r.PnL)));
+  let cumAll = 0, peakAll = 0;
+  const eqAll = rows.map((r) => (cumAll += num(r.PnL)));
+  const dd = rows.map((r, i) => ((peakAll = Math.max(peakAll, eqAll[i])), eqAll[i] - peakAll));
 
-  const anyFilter = period !== "All" || setup !== "All" || dir !== "All";
-  const filters = html`<div class="filters">
-    <${Filter} label="Period" value=${period} onChange=${setPeriod} options=${[{ value: "All", label: "All time" }, "This Week", "This Month", "Last 30 days", "YTD"]} />
-    <${Filter} label="Setup" value=${setup} onChange=${setSetup} options=${setups.map((x) => (x === "All" ? { value: "All", label: "All setups" } : x))} />
-    <${Filter} label="Side" value=${dir} onChange=${setDir} options=${[{ value: "All", label: "Buy & Sell" }, "Buy", "Sell"]} />
-    ${anyFilter && html`<button class="btn small" onClick=${() => { setPeriod("All"); setSetup("All"); setDir("All"); }}><${Icon} name="x" size=${14} />Reset</button>`}
-  </div>`;
   const header = html`<div class="page-head">
-    <div><h1>Dashboard</h1><div class="muted">${log}${setup !== "All" ? " · " + setup : ""}${period !== "All" ? " · " + period : ""}${dir !== "All" ? " · " + dir : ""}</div></div>
-    ${filters}
+    <div><h1>Dashboard</h1><div class="muted">${log}</div></div>
   </div>`;
 
-  if (!sorted.length || !rows.length) {
+  if (!sorted.length) {
     return html`<div class="page">${header}<${LogPicker} />
-      <${Card}><${Empty} icon="dashboard" title=${sorted.length ? "No trades match the filters" : "No trades in this log"}>${sorted.length ? "Try another period, setup or direction." : "Add trades in the Trade Log tab to see your statistics."}<//><//></div>`;
+      <${Card}><${Empty} icon="dashboard" title="No trades in this log">Add trades in the Trade Log tab to see your statistics.<//><//></div>`;
   }
 
   // --- calendrier ---
@@ -86,6 +73,7 @@ export function DashboardView() {
   // --- séries mensuelles ---
   const byMonth = groupStats(rows, (r) => dayOf(r).slice(0, 7)).sort((a, b) => a.key.localeCompare(b.key));
   const bySetup = groupStats(rows, (r) => r.Setup).sort((a, b) => b.pnl - a.pnl);
+  const byDir = groupStats(rows, (r) => normDirection(r.Direction)).sort((a, b) => ["Buy", "Sell"].indexOf(a.key) - ["Buy", "Sell"].indexOf(b.key));
   const byWd = groupStats(rows, (r) => WEEKDAYS[(parseDate(dayOf(r)).getDay() + 6) % 7]).sort((a, b) => WEEKDAYS.indexOf(a.key) - WEEKDAYS.indexOf(b.key));
 
   const F = displayFactor(); // conversion devise de base -> devise d'affichage (graphiques)
@@ -124,18 +112,20 @@ export function DashboardView() {
     </div>
 
     <div class="dash-grid">
-      <${Card} title="Equity curve" class="span-2">
-        <${ChartCanvas}
+      <${Card} title="Equity curve" class="span-2" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
+        ${!crows.length
+          ? html`<div class="muted" style="padding:60px 0;text-align:center">No trades in this period.</div>`
+          : html`<${ChartCanvas}
           type="line"
           height=${300}
           data=${{
-            labels: rows.map((r, i) => i + 1),
+            labels: crows.map((r, i) => i + 1),
             datasets: [
               {
                 data: eq.map((v) => round2(v * F)),
                 borderColor: BLUE,
                 borderWidth: 2,
-                pointRadius: rows.length > 80 ? 0 : 3,
+                pointRadius: crows.length > 80 ? 0 : 3,
                 pointHoverRadius: 5,
                 pointBackgroundColor: BLUE,
                 tension: 0.25,
@@ -155,11 +145,11 @@ export function DashboardView() {
             interaction: { mode: "index", intersect: false },
             plugins: {
               legend: { display: false },
-              tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].label} · ${dayOf(rows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(rows[c.dataIndex].PnL, 0, true)})` } },
+              tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].label} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
             },
             scales: { x: { ...axis, grid: { display: false }, ticks: { ...axis.ticks, maxTicksLimit: 8 } }, y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
           }}
-        />
+        />`}
       <//>
 
       <${Card} title="Calendar" actions=${html`<button class="icon-btn" disabled=${mi <= 0} onClick=${() => setMonth(months[mi - 1])} aria-label="Previous month"><${Icon} name="left" /></button><button class="icon-btn" disabled=${mi >= months.length - 1} onClick=${() => setMonth(months[mi + 1])} aria-label="Next month"><${Icon} name="right" /></button>`}>
@@ -185,6 +175,7 @@ export function DashboardView() {
       <//>
 
       <${Card} title="By setup"><${GroupTable} data=${bySetup} /><//>
+      <${Card} title="By direction">${byDir.length ? html`<${GroupTable} data=${byDir} />` : html`<div class="muted">No direction recorded on your trades.</div>`}<//>
       <${Card} title="By weekday"><${GroupTable} data=${byWd} /><//>
       <${Card} title="By month"><${GroupTable} data=${[...byMonth].reverse()} /><//>
     </div>
