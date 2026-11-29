@@ -22,6 +22,7 @@ const CURVE_PERIODS = [
   { value: "Last 30 days", label: "30D" },
   { value: "This Month", label: "Month" },
   { value: "This Week", label: "Week" },
+  { value: "Custom", label: "Custom" },
 ];
 
 export function DashboardView() {
@@ -29,6 +30,8 @@ export function DashboardView() {
   const d = s.data;
   const log = currentLog(s);
   const [curvePeriod, setCurvePeriod] = useState("All"); // période de l'Equity curve uniquement
+  const [curveFrom, setCurveFrom] = useState(""); // dates de la période "Custom"
+  const [curveTo, setCurveTo] = useState("");
   const [month, setMonth] = useState(null);
 
   const all = (log === "Main" ? mainRows() : d.trade_logs[log] || []).filter((r) => dayOf(r));
@@ -36,7 +39,13 @@ export function DashboardView() {
   const rows = sorted; // le dashboard porte toujours sur tout le log (pas de filtre global)
   const st = computeStats(rows);
   const allStats = st;
-  const crows = periodFilter(sorted, curvePeriod); // trades de la période choisie pour l'Equity curve
+  // trades de la période choisie pour l'Equity curve ("Custom" = dates de début / fin libres)
+  const firstDay = sorted.length ? dayOf(sorted[0]) : "";
+  const lastDay = sorted.length ? dayOf(sorted[sorted.length - 1]) : "";
+  const cFrom = curveFrom || firstDay;
+  const cTo = curveTo || lastDay;
+  const [lo, hi] = cFrom <= cTo ? [cFrom, cTo] : [cTo, cFrom];
+  const crows = curvePeriod === "Custom" ? sorted.filter((r) => dayOf(r) >= lo && dayOf(r) <= hi) : periodFilter(sorted, curvePeriod);
   const curvePnl = crows.reduce((a, r) => a + num(r.PnL), 0);
 
   const target = log !== "Main" ? num(d.log_targets[log], 9000) : 0;
@@ -113,6 +122,11 @@ export function DashboardView() {
 
     <div class="dash-grid">
       <${Card} title="Equity curve" class="span-2" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
+        ${curvePeriod === "Custom" && html`<div class="curve-range">
+          <label class="muted small-t">From<input class="input" type="date" value=${cFrom} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveFrom(e.target.value)} /></label>
+          <label class="muted small-t">To<input class="input" type="date" value=${cTo} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveTo(e.target.value)} /></label>
+          <button class="btn small" onClick=${() => { setCurveFrom(""); setCurveTo(""); }}>Full range</button>
+        </div>`}
         ${!crows.length
           ? html`<div class="muted" style="padding:60px 0;text-align:center">No trades in this period.</div>`
           : html`<${ChartCanvas}
