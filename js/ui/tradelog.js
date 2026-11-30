@@ -1,6 +1,6 @@
 import { html, useState } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI, mainRows } from "../store.js";
-import { COLUMNS, normRow, normDirection, computeR, dayOf, logNames, withCumulative, logKind } from "../data.js";
+import { COLUMNS, normRow, normDirection, computeR, dayOf, logNames, withCumulative, logKind, hasBacktest } from "../data.js";
 import { todayStr, money, baseCurrency, num, parseCSV, readFileText, readFileBuffer, loadScript } from "../util.js";
 import { Icon, Card, Modal, Segmented, Field, Empty, toast, confirmDialog } from "./components.js";
 
@@ -13,7 +13,7 @@ export function LogPicker({ withNew = false, onNew }) {
   const cur = currentLog(s);
   return html`<div class="chips scroll">
     ${logNames(s.data).map((n) => {
-      const k = n === "Main" ? "" : logKind(s.data, n);
+      const k = n === "Main" || !hasBacktest(s.data) ? "" : logKind(s.data, n);
       return html`<button class="chip ${n === cur ? "active" : ""} ${k === "backtest" ? "kind-bt" : ""}" onClick=${() => setUI({ log: n })}>${n === "Main" && html`<${Icon} name="folder" size=${14} />`}${k === "live" && html`<span class="dot green"></span>`}${n}${k === "backtest" && html`<span class="chip-tag bt">Backtest</span>`}</button>`;
     })}
     ${withNew && html`<button class="chip add" onClick=${onNew}><${Icon} name="plus" size=${14} />New log</button>`}

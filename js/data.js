@@ -125,6 +125,11 @@ export function logKind(data, name) {
   return k === "backtest" || k === "live" ? k : /back-?test/i.test(name) ? "backtest" : "live";
 }
 
+// Vrai s'il existe au moins un log Backtest : sinon l'app reste "normale" (pas de badges Live / Backtest ni de comparaison).
+export function hasBacktest(data) {
+  return Object.keys(data.trade_logs).some((n) => n !== "Main" && logKind(data, n) === "backtest");
+}
+
 // Union de logs (doublons exacts entre logs retirés), triée par date.
 export function combineLogs(data, names) {
   const taken = new Map();

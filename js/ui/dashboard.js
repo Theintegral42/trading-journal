@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
-import { computeStats, groupStats, periodFilter, dayOf, normDirection, isOpen, logKind, kindRows } from "../data.js";
+import { computeStats, groupStats, periodFilter, dayOf, normDirection, isOpen, logKind, kindRows, hasBacktest } from "../data.js";
 import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, displayCurrency, todayStr, addDays, fmtDate } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
 import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
@@ -127,7 +127,8 @@ export function DashboardView() {
   const [curveTo, setCurveTo] = useState("");
   const [month, setMonth] = useState(null);
   const [cmpMetric, setCmpMetric] = useState("$"); // carte Live vs Backtest : cumul en $ ou en R
-  const kind = log === "Main" ? "" : logKind(d, log); // "live" | "backtest" pour un log précis
+  const hasBt = hasBacktest(d); // sans aucun log Backtest, le dashboard reste normal
+  const kind = log === "Main" || !hasBt ? "" : logKind(d, log); // "live" | "backtest" pour un log précis
 
   const all = (log === "Main" ? mainRows() : d.trade_logs[log] || []).filter((r) => dayOf(r));
   const openN = all.filter(isOpen).length;
@@ -198,6 +199,61 @@ export function DashboardView() {
   const axis = { grid: { color: GRID }, border: { display: false }, ticks: { color: "#8b93a7" } };
   const tip = { backgroundColor: "#0b0d12", borderColor: "#2a2f3a", borderWidth: 1, padding: 10, titleColor: "#e6e9f0", bodyColor: "#c5cad6", displayColors: false };
 
+  // --- Equity curve : en vue Main, une courbe par log coché ("Include in Main") + le total ---
+  const logOf = new Map();
+  for (const [nm, list] of Object.entries(d.trade_logs)) for (const r of list) logOf.set(r, nm);
+  const linkedNames = Object.keys(d.trade_logs).filter((n) => n !== "Main" && d.log_linked[n] !== false);
+  const LIVE_PAL = ["#60a5fa", "#34d399", "#a78bfa", "#f472b6", "#22d3ee", "#facc15"];
+  const BT_PAL = ["#f59e0b", "#fb923c", "#fbbf24", "#f97316"];
+  let liveI = 0, btI = 0;
+  const lineDefs = log === "Main" && linkedNames.length > 1
+    ? linkedNames
+        .filter((n) => crows.some((r) => logOf.get(r) === n))
+        .map((n) => {
+          const bt = hasBt && logKind(d, n) === "backtest";
+          return { n, bt, color: bt ? BT_PAL[btI++ % BT_PAL.length] : LIVE_PAL[liveI++ % LIVE_PAL.length] };
+        })
+    : [];
+  const multiLines = lineDefs.length > 1;
+  const eqDatasets = [
+    ...(multiLines
+      ? lineDefs.map((ld) => {
+          let c = 0;
+          return {
+            label: ld.n + (ld.bt ? " (backtest)" : ""),
+            data: crows.map((r, i) => ({ x: i, y: round2((c += logOf.get(r) === ld.n ? num(r.PnL) : 0) * F) })),
+            borderColor: ld.color,
+            backgroundColor: ld.color,
+            borderDash: ld.bt ? [7, 5] : [],
+            borderWidth: 1.8,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            tension: 0.2,
+          };
+        })
+      : []),
+    {
+      label: multiLines ? "Main (total)" : "Equity",
+      data: eq.map((v, i) => ({ x: i, y: round2(v * F) })),
+      borderColor: multiLines ? "#e5e7eb" : kind === "backtest" ? AMBER : BLUE,
+      borderDash: !multiLines && kind === "backtest" ? [7, 5] : [],
+      borderWidth: multiLines ? 2.6 : 2,
+      pointRadius: multiLines ? 0 : crows.length > 80 ? 0 : 3,
+      pointHoverRadius: 5,
+      pointBackgroundColor: kind === "backtest" ? AMBER : BLUE,
+      tension: 0.3, // courbe adoucie
+      fill: !multiLines,
+      backgroundColor: (c) => {
+        const a = c.chart.chartArea;
+        if (!a) return "transparent";
+        const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        const rgb = kind === "backtest" ? "245,158,11" : "96,165,250";
+        g.addColorStop(0, `rgba(${rgb},0.35)`);
+        g.addColorStop(1, `rgba(${rgb},0)`);
+        return g;
+      },
+    },
+  ];
   // --- comparaison Live vs Backtest (tous les logs de chaque type, quel que soit "Include in Main") ---
   const closedOf = (k) => kindRows(d, k).filter((r) => dayOf(r) && !isOpen(r));
   const cmp = ["live", "backtest"].map((k) => {
@@ -253,7 +309,7 @@ export function DashboardView() {
     </div>
 
     <div class="dash-grid">
-      <${Card} title=${html`Equity curve${kind && html`<span class="kind-pill ${kind}">${kind === "live" ? "Live" : "Backtest"}</span>`}`} class="span-2" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
+      <${Card} title=${html`Equity curve${kind && html`<span class="kind-pill ${kind}">${kind === "live" ? "Live" : "Backtest"}</span>`}`} class="span-all" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
         ${curvePeriod === "Custom" && html`<div class="curve-range">
           <label class="muted small-t">From<input class="input" type="date" value=${cFrom} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveFrom(e.target.value)} /></label>
           <label class="muted small-t">To<input class="input" type="date" value=${cTo} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveTo(e.target.value)} /></label>
@@ -266,34 +322,15 @@ export function DashboardView() {
           height=${300}
           plugins=${[dragSelect(pickRange)]}
           data=${{
-            datasets: [
-              {
-                data: eq.map((v, i) => ({ x: i, y: round2(v * F) })),
-                borderColor: kind === "backtest" ? AMBER : BLUE,
-                borderDash: kind === "backtest" ? [7, 5] : [],
-                borderWidth: 2,
-                pointRadius: crows.length > 80 ? 0 : 3,
-                pointHoverRadius: 5,
-                pointBackgroundColor: kind === "backtest" ? AMBER : BLUE,
-                tension: 0.3, // courbe adoucie
-                fill: true,
-                backgroundColor: (c) => {
-                  const a = c.chart.chartArea;
-                  if (!a) return "transparent";
-                  const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
-                  const rgb = kind === "backtest" ? "245,158,11" : "96,165,250";
-                  g.addColorStop(0, `rgba(${rgb},0.35)`);
-                  g.addColorStop(1, `rgba(${rgb},0)`);
-                  return g;
-                },
-              },
-            ],
+            datasets: eqDatasets,
           }}
           options=${{
-            interaction: { mode: "nearest", axis: "x", intersect: false },
+            interaction: { mode: multiLines ? "index" : "nearest", axis: "x", intersect: false },
             plugins: {
-              legend: { display: false },
-              tooltip: { ...tip, callbacks: { title: (i) => `Trade #${i[0].dataIndex + 1} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
+              legend: { display: multiLines, labels: { color: "#c5cad6", usePointStyle: true, boxWidth: 8 } },
+              tooltip: multiLines
+                ? { ...tip, displayColors: true, callbacks: { title: (i) => `Trade #${i[0].dataIndex + 1} · ${dayOf(crows[i[0].dataIndex])} · ${logOf.get(crows[i[0].dataIndex]) || ""}`, label: (c) => `${c.dataset.label}: ${money(c.parsed.y / F, 0)}`, afterBody: (i) => `This trade: ${money(crows[i[0].dataIndex].PnL, 0, true)}` } }
+                : { ...tip, callbacks: { title: (i) => `Trade #${i[0].dataIndex + 1} · ${dayOf(crows[i[0].dataIndex])}`, label: (c) => `Equity ${money(c.parsed.y / F, 0)}  (trade ${money(crows[c.dataIndex].PnL, 0, true)})` } },
             },
             scales: { x: tradeAxis(crows), y: { ...axis, ticks: { ...axis.ticks, callback: (v) => displaySymbol() + v.toLocaleString() } } },
           }}
@@ -301,7 +338,7 @@ export function DashboardView() {
         ${crows.length > 0 && html`<div class="muted small-t curve-tip">Tip: drag across the chart to zoom on a period.</div>`}
       <//>
 
-      <${Card} title=${html`Live vs Backtest`} class="span-2" actions=${html`<span class="muted small-t">All logs of each type</span><${Segmented} value=${cmpMetric} options=${[{ value: "$", label: displayCurrency() }, { value: "R", label: "R" }]} onChange=${setCmpMetric} />`}>
+      ${hasBt && html`<${Card} title=${html`Live vs Backtest`} class="span-2" actions=${html`<span class="muted small-t">All logs of each type</span><${Segmented} value=${cmpMetric} options=${[{ value: "$", label: displayCurrency() }, { value: "R", label: "R" }]} onChange=${setCmpMetric} />`}>
         ${cLive.rows.length + cBt.rows.length === 0
           ? html`<div class="muted" style="padding:30px 0;text-align:center">No closed trades yet. Mark each trade log as Live account or Backtest in the Trade Log tab.</div>`
           : html`<div class="cmp-grid">
@@ -350,7 +387,8 @@ export function DashboardView() {
                 ${(!cLive.rows.length || !cBt.rows.length) && html`<div class="muted small-t" style="padding:8px 10px">${!cLive.rows.length ? "No live trades yet" : "No backtest trades yet"} — mark a log as ${!cLive.rows.length ? "Live account" : "Backtest"} in the Trade Log tab to compare.</div>`}
               </div>
             </div>`}
-      <//>
+      <//>`}
+
       <${Card} title="Calendar" actions=${html`<button class="icon-btn" disabled=${mi <= 0} onClick=${() => setMonth(months[mi - 1])} aria-label="Previous month"><${Icon} name="left" /></button><button class="icon-btn" disabled=${mi >= months.length - 1} onClick=${() => setMonth(months[mi + 1])} aria-label="Next month"><${Icon} name="right" /></button>`}>
         <${CalendarGrid} month=${calMonth} rows=${rows} plan=${d.plan} />
       <//>

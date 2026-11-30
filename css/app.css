@@ -407,3 +407,4 @@ input.date { width: auto; }
 .cmp td.best { background: rgba(34, 197, 94, 0.12); font-weight: 700; }
 .cmp th .kind-pill { margin-left: 0; }
 @media (max-width: 900px) { .cmp-grid { grid-template-columns: minmax(0, 1fr); } }
+.dash-grid .span-all { grid-column: 1 / -1; }
