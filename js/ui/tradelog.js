@@ -219,6 +219,16 @@ function ListsModal({ onClose }) {
   <//>`;
 }
 
+// Choix par pastilles : toutes les options visibles d'un coup + saisie libre pour une valeur hors liste.
+function ChipPick({ value, options, onPick, numeric = false, placeholder = "Other…" }) {
+  const same = (o) => (numeric ? value !== "" && value != null && Number(o) === Number(value) : o === value);
+  const [txt, setTxt] = useState(() => (value !== "" && value != null && !options.some(same) ? String(value) : ""));
+  return html`<div class="chips tight">
+    ${options.map((o) => html`<button type="button" class="chip ${same(o) && !txt ? "active" : ""}" onClick=${() => (setTxt(""), onPick(String(o)))}>${o}</button>`)}
+    <input class="input chip-input ${txt ? "active" : ""}" inputmode=${numeric ? "decimal" : "text"} placeholder=${placeholder} value=${txt} onInput=${(e) => (setTxt(e.target.value), onPick(e.target.value))} />
+  </div>`;
+}
+
 export function TradeForm({ initial, onClose, onSave, date, pickLog = false, defaultLog = "" }) {
   const s = useStore();
   const d = s.data;
@@ -242,19 +252,10 @@ export function TradeForm({ initial, onClose, onSave, date, pickLog = false, def
       ${pickLog && !editing && html`<${Field} label="Trade log"><select class="input" value=${lg} onChange=${(e) => setLg(e.target.value)}>${logList.map((n) => html`<option value=${n}>${n}</option>`)}</select><//>`}
       <${Field} label="Date"><input type="date" class="input" value=${f.Date} onInput=${(e) => set({ Date: e.target.value })} /><//>
       <${Field} label="Symbol"><input class="input" value=${f.Symbole} onInput=${(e) => set({ Symbole: e.target.value })} /><//>
-      <${Field} label="Setup">
-        <input class="input" list="dl-setup" value=${f.Setup} onInput=${(e) => set({ Setup: e.target.value })} />
-        <datalist id="dl-setup">${d.setup_options.map((o) => html`<option value=${o}></option>`)}</datalist>
-      <//>
+      <div class="field span-all"><span class="field-label">Setup</span><${ChipPick} value=${f.Setup} options=${d.setup_options} onPick=${(v) => set({ Setup: v })} placeholder="Other setup…" /></div>
       <${Field} label="Direction"><${Segmented} value=${f.Direction} options=${["Buy", "Sell"]} onChange=${(v) => set({ Direction: v })} /><//>
-      <${Field} label="Risk (%)">
-        <input class="input" inputmode="decimal" list="dl-risk" value=${f.Risque} onInput=${(e) => set({ Risque: e.target.value })} />
-        <datalist id="dl-risk">${d.risk_options.map((o) => html`<option value=${o}></option>`)}</datalist>
-      <//>
-      <${Field} label="RR">
-        <input class="input" inputmode="decimal" list="dl-rr" value=${f.RR} onInput=${(e) => set({ RR: e.target.value })} />
-        <datalist id="dl-rr">${d.rr_options.map((o) => html`<option value=${o}></option>`)}</datalist>
-      <//>
+      <div class="field span-all"><span class="field-label">Risk (%)</span><${ChipPick} value=${f.Risque} options=${d.risk_options} numeric=${true} onPick=${(v) => set({ Risque: v })} placeholder="Other…" /></div>
+      <div class="field span-all"><span class="field-label">RR</span><${ChipPick} value=${f.RR} options=${d.rr_options} numeric=${true} onPick=${(v) => set({ RR: v })} placeholder="Other…" /></div>
       <${Field} label="Result"><${Segmented} value=${f.Résultat || "O"} options=${[{ value: "O", label: "Open" }, { value: "W", label: "Win" }, { value: "L", label: "Loss" }]} onChange=${(v) => set({ Résultat: v })} /><//>
       <${Field} label=${"PnL (" + baseCurrency() + ")"} hint=${isOpenT ? "Leave empty while the trade is open" : ""}><input class="input" inputmode="decimal" placeholder="e.g. 1250 or -480" value=${f.PnL} onInput=${(e) => set({ PnL: e.target.value, Résultat: num(e.target.value) > 0 ? "W" : num(e.target.value) < 0 ? "L" : f.Résultat })} /><//>
     </div>

@@ -389,3 +389,8 @@ input.date { width: auto; }
   .table.responsive td.actions::before { display: none; }
 }
 @media (hover: none) { .btn:hover { background: var(--card2); } }
+.span-all { grid-column: 1 / -1; }
+.chips.tight { gap: 6px; }
+.chips.tight .chip { padding: 5px 12px; font-size: 0.83rem; }
+.chip-input { width: 120px; padding: 5px 12px; border-radius: 999px; font-size: 0.83rem; flex: none; }
+.chip-input.active { border-color: rgba(106, 167, 255, 0.6); }
