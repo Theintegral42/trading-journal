@@ -79,6 +79,7 @@ function Overview({ pf, acc, onPrices, onLists }) {
   const s = useStore();
   const d = s.data;
   const [by, setBy] = useState("class");
+  const [renaming, setRenaming] = useState(null);
   const m = moneyFx(d);
   const { rate, symbol } = fxOf(d);
 
@@ -103,6 +104,7 @@ function Overview({ pf, acc, onPrices, onLists }) {
   const setClass = (sym, cls) => mutate((x) => ((x.inv_assets[sym] ??= {}).class = cls));
 
   return html`<div class="stack">
+    ${renaming && html`<${RenameSymbolModal} symbol=${renaming} onClose=${() => setRenaming(null)} />`}
     ${pf.missingPrices > 0 && html`<div class="banner warn"><${Icon} name="alert" size=${16} /><span>${pf.missingPrices} position(s) without a price are valued at cost. Update prices to see real gains.</span><button class="btn small" onClick=${onPrices}>Update prices</button></div>`}
 
     ${pf.fxMissing && html`<div class="banner warn"><${Icon} name="alert" size=${16} /><span>Some holdings are in CAD but no exchange rate is available yet; they are counted at 1:1 until it loads.</span><button class="btn small" onClick=${() => refreshFx({ manual: true })}>Get rate</button></div>`}
@@ -123,7 +125,7 @@ function Overview({ pf, acc, onPrices, onLists }) {
             <thead><tr><th>Symbol</th><th>Class</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Total cost</th><th class="num">Price</th><th class="num">Actual value</th><th class="num">P&L</th><th class="num">Weight</th></tr></thead>
             <tbody>${pf.open.map(
               (p) => html`<tr>
-                <td data-label="Symbol" class="strong">${p.symbol}${p.currency === "CAD" ? html` <span class="pill">CAD</span>` : ""}</td>
+                <td data-label="Symbol" class="strong">${p.symbol}${p.currency === "CAD" ? html` <span class="pill">CAD</span>` : ""} <button class="icon-btn" aria-label="Rename" title="Rename" onClick=${() => setRenaming(p.symbol)}><${Icon} name="edit" size=${14} /></button></td>
                 <td data-label="Class"><select class="input mini" value=${p.class} onChange=${(e) => setClass(p.symbol, e.target.value)}><option value="" selected=${!p.class}>—</option>${d.inv_classes.map((c) => html`<option value=${c} selected=${p.class === c}>${c}</option>`)}</select></td>
                 <td data-label="Qty" class="num">${fmtQty(p.qty)}</td>
                 <td data-label="Avg cost" class="num">${nat(p.avg, 2, p.currency)}</td>
@@ -167,8 +169,32 @@ function Overview({ pf, acc, onPrices, onLists }) {
   </div>`;
 }
 
-function Transactions({ account, onEdit }) {
+function RenameSymbolModal({ symbol, onClose }) {
   const s = useStore();
+  const d = s.data;
+  const [name, setName] = useState(symbol);
+  const n = normSymbol(name);
+  const exists = n !== symbol && d.inv_transactions.some((t) => normSymbol(t.Symbol) === n);
+  const count = d.inv_transactions.filter((t) => normSymbol(t.Symbol) === symbol).length;
+  const save = () => {
+    if (!n || n === symbol) return onClose();
+    mutate((x) => {
+      for (const t of x.inv_transactions) if (normSymbol(t.Symbol) === symbol) t.Symbol = n;
+      // on garde classe, devise, ticker et prix (sans écraser ceux d'un symbole déjà existant)
+      if (x.inv_assets[symbol]) { x.inv_assets[n] = { ...x.inv_assets[symbol], ...(x.inv_assets[n] || {}) }; delete x.inv_assets[symbol]; }
+      if (x.inv_prices[symbol]) { if (!x.inv_prices[n]) x.inv_prices[n] = x.inv_prices[symbol]; delete x.inv_prices[symbol]; }
+    });
+    toast(exists ? `${symbol} merged into ${n}` : `Renamed to ${n}`);
+    onClose();
+  };
+  return html`<${Modal} title=${"Rename " + symbol} onClose=${onClose} small=${true}>
+    <${Field} label="New symbol" hint=${`Updates ${count} transaction${count === 1 ? "" : "s"}; class, currency and price are kept`}><input class="input" autofocus value=${name} onInput=${(e) => setName(e.target.value.toUpperCase())} onKeyDown=${(e) => e.key === "Enter" && n && save()} /><//>
+    ${exists && html`<div class="small-t" style="margin-top:6px;color:#f59e0b">${n} already exists: both positions will be merged into one.</div>`}
+    <div class="row end gap" style="margin-top:18px"><button class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${!n} onClick=${save}>${exists ? "Merge" : "Rename"}</button></div>
+  <//>`;
+}
+
+function Transactions({ account, onEdit }) {  const s = useStore();
   const d = s.data;
   const m = moneyFx(d);
   const [type, setType] = useState("All");
