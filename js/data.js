@@ -93,6 +93,8 @@ export function normalize(raw) {
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
+  // anciennes cibles sans devise : elles ont été saisies telles qu'affichées -> on les fige dans la devise d'affichage actuelle
+  for (const k of Object.keys(d.log_targets)) if (!d.log_target_cur[k]) d.log_target_cur[k] = d.settings.inv_currency === "CAD" ? "CAD" : "USD";
   if (raw.setup_options?.length) d.setup_options = raw.setup_options;
   if (raw.risk_options?.length) d.risk_options = raw.risk_options.map(Number);
   if (raw.rr_options?.length) d.rr_options = raw.rr_options.map(Number);
