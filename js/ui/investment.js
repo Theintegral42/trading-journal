@@ -120,19 +120,27 @@ function Overview({ pf, acc, onPrices, onLists }) {
       <${Card} title="Holdings" class="span-2" pad=${false} actions=${html`<button class="btn small" onClick=${onPrices}><${Icon} name="refresh" size=${14} />Update prices</button><button class="btn small ghost" onClick=${onLists}><${Icon} name="settings" size=${14} />Lists</button>`}>
         ${pf.open.length
           ? html`<div class="table-wrap"><table class="table responsive">
-            <thead><tr><th>Symbol</th><th>Class</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Price</th><th class="num">Value</th><th class="num">P&L</th><th class="num">Weight</th></tr></thead>
+            <thead><tr><th>Symbol</th><th>Class</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Total cost</th><th class="num">Price</th><th class="num">Actual value</th><th class="num">P&L</th><th class="num">Weight</th></tr></thead>
             <tbody>${pf.open.map(
               (p) => html`<tr>
                 <td data-label="Symbol" class="strong">${p.symbol}${p.currency === "CAD" ? html` <span class="pill">CAD</span>` : ""}</td>
                 <td data-label="Class"><select class="input mini" value=${p.class} onChange=${(e) => setClass(p.symbol, e.target.value)}><option value="" selected=${!p.class}>—</option>${d.inv_classes.map((c) => html`<option value=${c} selected=${p.class === c}>${c}</option>`)}</select></td>
                 <td data-label="Qty" class="num">${fmtQty(p.qty)}</td>
                 <td data-label="Avg cost" class="num">${nat(p.avg, 2, p.currency)}</td>
+                <td data-label="Total cost" class="num">${m(p.costU, 0)}</td>
                 <td data-label="Price" class="num ${p.hasPrice ? "" : "muted"}">${p.hasPrice ? nat(p.price, 2, p.currency) : "no price"}</td>
-                <td data-label="Value" class="num strong">${m(p.valueU, 0)}</td>
+                <td data-label="Actual value" class="num strong">${m(p.valueU, 0)}</td>
                 <td data-label="P&L" class="num ${tone(p.pnl)}">${m(p.pnlU, 0, true)} <span class="small-t">${pct(p.pnlPct, true)}</span></td>
                 <td data-label="Weight" class="num">${pct(p.weight)}</td>
               </tr>`
-            )}</tbody></table></div>`
+            )}
+            ${pf.open.length > 1 && html`<tr class="tot">
+              <td data-label="Symbol" class="strong">Total</td><td data-label="Class"></td><td data-label="Qty" class="num"></td><td data-label="Avg cost" class="num"></td>
+              <td data-label="Total cost" class="num">${m(pf.cost, 0)}</td><td data-label="Price" class="num"></td>
+              <td data-label="Actual value" class="num strong">${m(pf.value, 0)}</td>
+              <td data-label="P&L" class="num ${tone(pf.unrealized)}">${m(pf.unrealized, 0, true)} <span class="small-t">${pct(pf.unrealizedPct, true)}</span></td>
+              <td data-label="Weight" class="num">100.0%</td>
+            </tr>`}</tbody></table></div>`
           : html`<${Empty} icon="briefcase" title="No open positions">All positions are closed for this filter.<//>`}
       <//>
 

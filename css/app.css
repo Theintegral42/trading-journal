@@ -167,6 +167,8 @@ input.date { width: auto; }
 .mini-actions { display: flex; gap: 2px; flex: none; }
 
 /* KPIs / dashboard */
+.table tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
+@media (max-width: 760px) { .table.responsive tr.tot td:empty { display: none; } }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .kpi { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
 .kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
@@ -369,7 +371,9 @@ input.date { width: auto; }
 @media (max-width: 700px) {
   .input, select.input { font-size: 16px; }
   .grid3 { grid-template-columns: 1fr; }
-  .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .table tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
+@media (max-width: 760px) { .table.responsive tr.tot td:empty { display: none; } }
+.kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .kpi-value { font-size: 1.2rem; }
   .cal { gap: 3px; } .cal-c { min-height: 46px; padding: 3px 4px; } .cal-p { font-size: 0.66rem; }
   .overlay { align-items: end; padding: 0; }
