@@ -135,9 +135,9 @@ export function TradeLogView() {
                     <td data-label="Dir">${dir ? html`<span class="pill ${dir.toLowerCase()}">${dir}</span>` : "—"}</td>
                     <td data-label="Risk" class="num">${r.Risque ?? "—"}</td>
                     <td data-label="RR" class="num">${r.RR ?? "—"}</td>
-                    <td data-label="Result"><span class="pill ${r["Résultat"] === "W" ? "win" : r["Résultat"] === "L" ? "lose" : ""}">${r["Résultat"] || "—"}</span></td>
-                    <td data-label="PnL" class="num strong ${r.PnL >= 0 ? "pos" : "neg"}">${money(r.PnL, 2, true)}</td>
-                    <td data-label="R" class="num ${r.R >= 0 ? "pos" : "neg"}">${num(r.R).toFixed(2)}</td>
+                    <td data-label="Result"><span class="pill ${r["Résultat"] === "W" ? "win" : r["Résultat"] === "L" ? "lose" : r["Résultat"] === "O" ? "open" : ""}">${r["Résultat"] === "O" ? "Open" : r["Résultat"] || "—"}</span></td>
+                    <td data-label="PnL" class="num strong ${r["Résultat"] === "O" ? "muted" : r.PnL >= 0 ? "pos" : "neg"}">${r["Résultat"] === "O" ? "—" : money(r.PnL, 2, true)}</td>
+                    <td data-label="R" class="num ${r["Résultat"] === "O" ? "muted" : r.R >= 0 ? "pos" : "neg"}">${r["Résultat"] === "O" ? "—" : num(r.R).toFixed(2)}</td>
                     <td data-label="Cumulative" class="num muted hide-m">${money(r["Cumulative PnL"], 0)}</td>
                     <td data-label="Note" class="note-cell ${r.Note ? "" : "hide-m"}">${r.Note || ""}</td>
                     ${!isMain && html`<td class="actions"><button class="icon-btn" aria-label="Edit" onClick=${() => setForm({ index: r._i, row: rows[r._i] })}><${Icon} name="edit" size=${16} /></button><button class="icon-btn" aria-label="Delete" onClick=${() => delTrade(r._i)}><${Icon} name="trash" size=${16} /></button></td>`}
@@ -227,15 +227,15 @@ export function TradeForm({ initial, onClose, onSave, date, pickLog = false, def
   const [f, setF] = useState(() =>
     initial
       ? { ...initial, Direction: normDirection(initial.Direction) || "Buy", Risque: initial.Risque ?? "", RR: initial.RR ?? "", PnL: initial.PnL }
-      : { Date: date || todayStr(), Symbole: "NQ", Setup: d.setup_options[0] || "", Direction: "Buy", Risque: d.risk_options[0] ?? "", RR: d.rr_options[0] ?? "", Résultat: "W", PnL: "", R: "", Note: "" }
+      : { Date: date || todayStr(), Symbole: "NQ", Setup: d.setup_options[0] || "", Direction: "Buy", Risque: d.risk_options[0] ?? "", RR: d.rr_options[0] ?? "", Résultat: "O", PnL: "", R: "", Note: "" }
   );
   const logList = Object.keys(d.trade_logs);
   const [lg, setLg] = useState(logList.includes(defaultLog) ? defaultLog : logList[0] || "");
-  const [rTouched, setRTouched] = useState(editing && initial.Risque == null);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
   const pnl = num(f.PnL);
-  const autoR = computeR(pnl, f.Risque, base);
-  const rVal = rTouched ? f.R : autoR;
+  const isOpenT = f.Résultat === "O";
+  // R toujours automatique : PnL / (risque × base). Sans risque saisi, on garde le R existant du trade édité.
+  const autoR = isOpenT ? 0 : f.Risque !== "" && f.Risque != null ? computeR(pnl, f.Risque, base) : editing ? num(initial.R) : 0;
 
   return html`<${Modal} title=${editing ? "Edit trade" : "Add trade"} onClose=${onClose}>
     <div class="form-grid">
@@ -255,9 +255,8 @@ export function TradeForm({ initial, onClose, onSave, date, pickLog = false, def
         <input class="input" inputmode="decimal" list="dl-rr" value=${f.RR} onInput=${(e) => set({ RR: e.target.value })} />
         <datalist id="dl-rr">${d.rr_options.map((o) => html`<option value=${o}></option>`)}</datalist>
       <//>
-      <${Field} label=${"PnL (" + baseCurrency() + ")"}><input class="input" inputmode="decimal" placeholder="e.g. 1250 or -480" value=${f.PnL} onInput=${(e) => set({ PnL: e.target.value, Résultat: num(e.target.value) > 0 ? "W" : num(e.target.value) < 0 ? "L" : f.Résultat })} /><//>
-      <${Field} label="Result"><${Segmented} value=${f.Résultat} options=${[{ value: "W", label: "Win" }, { value: "L", label: "Loss" }]} onChange=${(v) => set({ Résultat: v })} /><//>
-      <${Field} label="R" hint=${rTouched ? "Manual value" : `Auto: PnL / (risk × ${base})`}><input class="input" inputmode="decimal" value=${rVal} onInput=${(e) => (setRTouched(true), set({ R: e.target.value }))} /><//>
+      <${Field} label="Result"><${Segmented} value=${f.Résultat || "O"} options=${[{ value: "O", label: "Open" }, { value: "W", label: "Win" }, { value: "L", label: "Loss" }]} onChange=${(v) => set({ Résultat: v })} /><//>
+      <${Field} label=${"PnL (" + baseCurrency() + ")"} hint=${isOpenT ? "Leave empty while the trade is open" : ""}><input class="input" inputmode="decimal" placeholder="e.g. 1250 or -480" value=${f.PnL} onInput=${(e) => set({ PnL: e.target.value, Résultat: num(e.target.value) > 0 ? "W" : num(e.target.value) < 0 ? "L" : f.Résultat })} /><//>
     </div>
     <${Field} label="Note"><input class="input" value=${f.Note} onInput=${(e) => set({ Note: e.target.value })} /><//>
     <div class="row end gap" style="margin-top:18px">
@@ -271,9 +270,9 @@ export function TradeForm({ initial, onClose, onSave, date, pickLog = false, def
           Direction: f.Direction,
           Risque: f.Risque === "" ? null : num(f.Risque),
           RR: f.RR === "" ? null : num(f.RR),
-          Résultat: f.Résultat,
-          PnL: pnl,
-          R: rTouched ? num(f.R) : autoR,
+          Résultat: f.Résultat || "O",
+          PnL: isOpenT ? 0 : pnl,
+          R: autoR,
           Note: f.Note,
         };
         onSave(row, lg);

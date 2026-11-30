@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
-import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection } from "../data.js";
+import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection, isOpen } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
 import { TradeForm, currentLog } from "./tradelog.js";
@@ -91,7 +91,8 @@ export function JournalView() {
     if (await confirmDialog({ title: "Delete trade", message: `This trade will be permanently removed from "${t.log}".`, confirmText: "Delete", danger: true }))
       mutate((dd) => dd.trade_logs[t.log].splice(t._i, 1));
   };
-  const dayPnl = dayTrades.reduce((a, r) => a + (r.PnL || 0), 0);
+  const openToday = dayTrades.filter(isOpen).length;
+  const dayPnl = dayTrades.reduce((a, r) => a + (isOpen(r) ? 0 : r.PnL || 0), 0);
 
   const dated = Object.keys(d.journals).sort().reverse().slice(0, 12);
   const strip = [...new Set([today, ...dated])].sort().reverse().slice(0, 10);
@@ -143,8 +144,8 @@ export function JournalView() {
       </div>
       <div class="day-hero-pills">
         ${tradedOff && html`<span class="day-hero-pill warn"><${Icon} name="alert" size=${14} />You logged trades on this day</span>`}
-        ${dayTrades.length > 0 && html`<span class="day-hero-pill ${dayPnl >= 0 ? "pos" : "neg"}">${dayTrades.length} trade${dayTrades.length > 1 ? "s" : ""} · ${money(dayPnl, 0, true)}</span>`}
-        ${isToday && html`<span class="day-hero-pill ${filled ? "ok" : "warn"}"><${Icon} name=${filled ? "check" : "alert"} size=${14} />${filled ? "Journal filled" : "Journal not filled yet"}</span>`}
+        ${dayTrades.length > 0 && html`<span class="day-hero-pill ${dayPnl >= 0 ? "pos" : "neg"}">${dayTrades.length} trade${dayTrades.length > 1 ? "s" : ""}${openToday ? ` (${openToday} open)` : ""}${openToday < dayTrades.length ? " · " + money(dayPnl, 0, true) : ""}</span>`}
+        ${(isToday || st.off) && html`<span class="day-hero-pill ${filled ? "ok" : st.off ? "" : "warn"}"><${Icon} name=${filled ? "check" : st.off ? "moon" : "alert"} size=${14} />${filled ? "Journal filled" : st.off ? "No journal needed" : "Journal not filled yet"}</span>`}
       </div>
     </div>
 
@@ -181,22 +182,22 @@ export function JournalView() {
                     ? html`<span class="pill ${String(saved[sec]).toLowerCase()}">${saved[sec]}</span>`
                     : html`<div class="readonly">${saved[sec]}</div>`}</div>`
                 )}
-              ${!allSections.some((sec) => String(saved[sec] || "").trim()) && html`<div class="muted">Nothing written for this day.</div>`}
+              ${!allSections.some((sec) => String(saved[sec] || "").trim()) && html`<div class="muted">${st.off ? "No journal needed for this day." : "Nothing written for this day."}</div>`}
             </div>`
           : day?.notes
           ? html`<div class="readonly">${day.notes.split("\n").map((l) => (l.trim().endsWith(":") && l.trim().length < 40 ? html`<div class="blue strong">${l}</div>` : html`<div>${l || html`<br />`}</div>`))}</div>`
-          : html`<div class="muted">No notes for this day. ${"Press Edit to write one."}</div>`}
+          : html`<div class="muted">${st.off ? "No trading this day — no journal needed. Press Edit if you still want to write something." : "No notes for this day. Press Edit to write one."}</div>`}
       <//>
 
       <div class="area-side stack">
         <${Card}
           title="Trades this day"
-          actions=${html`${dayTrades.length > 0 && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
+          actions=${html`${dayTrades.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
         >
           ${dayTrades.length
             ? html`<div class="mini-trades">${dayTrades.map(
                 (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t.Note ? " · " + t.Note : ""}</div></div>
-                  <div class="row gap-s"><div class="right"><div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div></div>
+                  <div class="row gap-s"><div class="right">${isOpen(t) ? html`<span class="pill open">Open</span>` : html`<div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div>`}</div>
                   <div class="mini-actions"><button class="icon-btn" aria-label="Edit trade" onClick=${() => setTform({ log: t.log, index: t._i, row: d.trade_logs[t.log][t._i] })}><${Icon} name="edit" size=${15} /></button><button class="icon-btn" aria-label="Delete trade" onClick=${() => delTrade(t)}><${Icon} name="trash" size=${15} /></button></div></div></div>`
               )}</div>`
             : html`<div class="muted">No trades logged for this day.</div>`}

@@ -211,7 +211,10 @@ export function journalFilled(day, sections) {
 }
 
 // ---------- Stats ----------
+export const isOpen = (r) => r["Résultat"] === "O"; // trade ouvert : pas encore de résultat, exclu des statistiques
+
 export function computeStats(rows) {
+  rows = rows.filter((r) => !isOpen(r));
   const n = rows.length;
   let cum = 0, peak = 0, maxDd = 0, ath = 0;
   let wins = 0, sumWin = 0, sumLoss = 0, nLoss = 0, grossWin = 0, grossLoss = 0;
@@ -249,6 +252,7 @@ export function computeStats(rows) {
 }
 
 export function groupStats(rows, keyFn) {
+  rows = rows.filter((r) => !isOpen(r));
   const g = new Map();
   rows.forEach((r) => {
     const k = keyFn(r);

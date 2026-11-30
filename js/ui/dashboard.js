@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
-import { computeStats, groupStats, periodFilter, dayOf, normDirection } from "../data.js";
+import { computeStats, groupStats, periodFilter, dayOf, normDirection, isOpen } from "../data.js";
 import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, displayCurrency, todayStr, addDays, fmtDate } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
 import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
@@ -128,7 +128,8 @@ export function DashboardView() {
   const [month, setMonth] = useState(null);
 
   const all = (log === "Main" ? mainRows() : d.trade_logs[log] || []).filter((r) => dayOf(r));
-  const sorted = all.map((r, i) => ({ r, i })).sort((a, b) => dayOf(a.r).localeCompare(dayOf(b.r)) || a.i - b.i).map((x) => x.r);
+  const openN = all.filter(isOpen).length;
+  const sorted = all.filter((r) => !isOpen(r)).map((r, i) => ({ r, i })).sort((a, b) => dayOf(a.r).localeCompare(dayOf(b.r)) || a.i - b.i).map((x) => x.r);
   const rows = sorted; // le dashboard porte toujours sur tout le log (pas de filtre global)
   const st = computeStats(rows);
   const allStats = st;
@@ -199,6 +200,7 @@ export function DashboardView() {
     ${header}
     <${LogPicker} />
 
+    ${openN > 0 && html`<div class="banner info"><${Icon} name="alert" size=${16} /><span><strong>${openN} open trade${openN > 1 ? "s" : ""}</strong> — not counted in the stats until you set Win or Loss.</span></div>`}
     ${todayEv.length > 0 && html`<div class="banner ${isNoTrade(todayEv) ? "err" : "info"}"><${Icon} name="alert" size=${16} /><span><strong>${isNoTrade(todayEv) ? "No-trade day today" : "Today"}</strong> — ${todayEv.map((e) => e.title.replace(/^No-trade — /, "")).join(" · ")}</span></div>`}
     ${!todayEv.length && tomorrowEv.length > 0 && html`<div class="banner info"><${Icon} name="alert" size=${16} /><span><strong>Tomorrow</strong> — ${tomorrowEv.map((e) => e.title.replace(/^No-trade — /, "")).join(" · ")}</span></div>`}
 
