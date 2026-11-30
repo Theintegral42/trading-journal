@@ -13,6 +13,7 @@ export function emptyData() {
     journals: {},
     weekly_news: {},
     journal_template: DEFAULT_TEMPLATE,
+    journal_fields: defaultJournalFields(), // sections du journal : { name, type: "text" | "choice", options? }
     trading_notes: { General: "" },
     log_targets: {},
     log_target_cur: {}, // devise dans laquelle chaque cible a été saisie
@@ -91,6 +92,7 @@ export function normalize(raw) {
   d.journals = raw.journals && typeof raw.journals === "object" ? raw.journals : {};
   d.weekly_news = raw.weekly_news || {};
   d.journal_template = raw.journal_template || DEFAULT_TEMPLATE;
+  d.journal_fields = normFields(raw.journal_fields, d.journal_template);
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
@@ -187,6 +189,7 @@ export function serialize(data) {
     journals: data.journals,
     weekly_news: data.weekly_news,
     journal_template: data.journal_template,
+    journal_fields: data.journal_fields,
     trading_notes: data.trading_notes,
     log_targets: data.log_targets,
     log_target_cur: data.log_target_cur,
@@ -231,8 +234,35 @@ export function composeNotes(sections, fields) {
 export function journalFilled(day, sections) {
   if (!day) return false;
   const f = day.fields || {};
-  return [...sections, ...HARDCODED_FIELDS].some((s) => String(f[s] || "").trim());
+  return sections.some((s) => String(f[s] || "").trim());
 }
+
+// Sections du journal : texte libre ou choix de réponses. Par défaut : l'ancien modèle texte + les 3 choix + Observation.
+const DEFAULT_CHOICES = [["Scenario played", ["Yes", "No"]], ["Plan followed", ["Yes", "No"]], ["Result", ["Win", "Lose"]]];
+export function defaultJournalFields(tpl = DEFAULT_TEMPLATE) {
+  return [
+    ...templateSections(tpl, "").map((name) => ({ name, type: "text" })),
+    ...DEFAULT_CHOICES.map(([name, options]) => ({ name, type: "choice", options: [...options] })),
+    { name: "Observation", type: "text" },
+  ];
+}
+export function normFields(raw, tpl) {
+  if (!Array.isArray(raw) || !raw.length) return defaultJournalFields(tpl);
+  const seen = new Set();
+  const out = [];
+  for (const f of raw) {
+    const name = String(f?.name ?? "").trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    if (f.type === "choice") {
+      const options = [...new Set((Array.isArray(f.options) ? f.options : []).map((o) => String(o).trim()).filter(Boolean))];
+      out.push({ name, type: "choice", options: options.length ? options : ["Yes", "No"] });
+    } else out.push({ name, type: "text" });
+  }
+  return out.length ? out : defaultJournalFields(tpl);
+}
+// Ancien format texte (gardé à jour pour rester compatible avec l'app d'origine).
+export const legacyTemplate = (fields) => "Date: {date}\n\n" + fields.filter((f) => f.type === "text" && !HARDCODED_FIELDS.includes(f.name)).map((f) => f.name + ": ").join("\n") + "\n";
 
 // ---------- Stats ----------
 export const isOpen = (r) => r["Résultat"] === "O"; // trade ouvert : pas encore de résultat, exclu des statistiques

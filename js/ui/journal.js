@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
-import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection, isOpen } from "../data.js";
+import { composeNotes, journalFilled, legacyTemplate, dayOf, normDirection, isOpen } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
 import { TradeForm, currentLog } from "./tradelog.js";
@@ -36,10 +36,18 @@ export function JournalView() {
   }, [date, isToday]);
 
   const saved = day?.fields || {};
-  const top = templateSections(d.journal_template, date);
-  const extras = Object.keys(saved).filter((k) => !top.includes(k) && !HARDCODED_FIELDS.includes(k) && String(saved[k] || "").trim());
-  const sections = [...top, ...extras];
-  const allSections = [...sections, ...HARDCODED_FIELDS];
+  // sections du modèle + réponses déjà saisies pour des sections qui n'existent plus (jamais perdues)
+  const known = d.journal_fields.map((f) => f.name);
+  const extras = Object.keys(saved).filter((k) => !known.includes(k) && String(saved[k] || "").trim());
+  const shown = [...d.journal_fields, ...extras.map((name) => ({ name, type: "text" }))];
+  const typeOf = Object.fromEntries(shown.map((f) => [f.name, f.type]));
+  const allSections = shown.map((f) => f.name);
+  const groups = [];
+  for (const f of shown) {
+    const last = groups[groups.length - 1];
+    if (f.type === "choice" && last?.choice) last.items.push(f);
+    else groups.push({ choice: f.type === "choice", items: [f] });
+  }
   const filled = journalFilled(day, allSections);
 
   const setField = (name, val) =>
@@ -125,7 +133,7 @@ export function JournalView() {
     <div class="day-strip">
       ${strip.map((dt) => {
         const dj = d.journals[dt];
-        const ok = journalFilled(dj, [...templateSections(d.journal_template, dt), ...Object.keys(dj?.fields || {})]);
+        const ok = journalFilled(dj, [...d.journal_fields.map((f) => f.name), ...Object.keys(dj?.fields || {})]);
         const [y, m, dd] = dt.split("-");
         const ds = dayStatus(d.plan, dt);
         const dot = ok ? "green" : ds.kind === "no" ? "red" : ds.off ? "gray" : dt === today ? "amber" : "";
@@ -165,20 +173,18 @@ export function JournalView() {
       <${Card} title="Daily plan" class="area-plan" actions=${html`<button class="btn small ghost" onClick=${() => setShowTpl(true)}><${Icon} name="edit" size=${14} />Template</button>`}>
         ${canEdit
           ? html`<div class="stack">
-              ${sections.map((sec) => html`<div><${Label}>${sec}<//><${TextArea} value=${saved[sec] || ""} minRows=${2} onInput=${(v) => setField(sec, v)} /></div>`)}
-              <div class="grid3">
-                ${[["Scenario played", ["", "Yes", "No"]], ["Plan followed", ["", "Yes", "No"]], ["Result", ["", "Win", "Lose"]]].map(
-                  ([name, opts]) => html`<div><${Label}>${name}<//><${Segmented} value=${saved[name] || ""} options=${opts.map((o) => ({ value: o, label: o || "—" }))} onChange=${(v) => setField(name, v)} /></div>`
-                )}
-              </div>
-              <div><${Label}>Observation<//><${TextArea} value=${saved.Observation || ""} minRows=${3} onInput=${(v) => setField("Observation", v)} /></div>
+              ${groups.map((g) =>
+                g.choice
+                  ? html`<div class="choices">${g.items.map((f) => html`<div><${Label}>${f.name}<//><${Segmented} value=${saved[f.name] || ""} options=${["", ...f.options].map((o) => ({ value: o, label: o || "—" }))} onChange=${(v) => setField(f.name, v)} /></div>`)}</div>`
+                  : html`<div><${Label}>${g.items[0].name}<//><${TextArea} value=${saved[g.items[0].name] || ""} minRows=${2} onInput=${(v) => setField(g.items[0].name, v)} /></div>`
+              )}
             </div>`
           : hasFields
           ? html`<div class="stack">
               ${allSections
                 .filter((sec) => String(saved[sec] || "").trim())
                 .map(
-                  (sec) => html`<div><${Label}>${sec}<//>${["Scenario played", "Plan followed", "Result"].includes(sec)
+                  (sec) => html`<div><${Label}>${sec}<//>${typeOf[sec] === "choice"
                     ? html`<span class="pill ${String(saved[sec]).toLowerCase()}">${saved[sec]}</span>`
                     : html`<div class="readonly">${saved[sec]}</div>`}</div>`
                 )}
@@ -219,15 +225,57 @@ export function JournalView() {
 
 function TemplateEditor({ onClose }) {
   const s = useStore();
-  const [val, setVal] = useState(s.data.journal_template);
-  const preview = templateSections(val, todayStr());
+  const [rows, setRows] = useState(() => s.data.journal_fields.map((f, i) => ({ id: i, orig: f.name, name: f.name, type: f.type, options: (f.options || ["Yes", "No"]).join(", ") })));
+  const [nid, setNid] = useState(1000);
+  const upd = (id, patch) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const move = (i, dir) => setRows((rs) => { const a = [...rs], j = i + dir; if (j < 0 || j >= a.length) return rs; [a[i], a[j]] = [a[j], a[i]]; return a; });
+  const del = (id) => setRows((rs) => rs.filter((r) => r.id !== id));
+  const add = (type) => { setRows((rs) => [...rs, { id: nid, orig: null, name: "", type, options: "Yes, No" }]); setNid(nid + 1); };
+  const parseOpts = (t) => [...new Set(String(t).split(",").map((x) => x.trim()).filter(Boolean))];
+  const names = rows.map((r) => r.name.trim());
+  const errors = rows.map((r, i) => (!names[i] ? "Give this section a name" : names.indexOf(names[i]) !== i ? "Two sections have the same name" : r.type === "choice" && parseOpts(r.options).length < 2 ? "Add at least 2 options, separated by commas" : ""));
+  const bad = errors.some(Boolean) || !rows.length;
+  const save = () => {
+    const fields = rows.map((r) => (r.type === "choice" ? { name: r.name.trim(), type: "choice", options: parseOpts(r.options) } : { name: r.name.trim(), type: "text" }));
+    const map = Object.fromEntries(rows.filter((r) => r.orig && r.orig !== r.name.trim()).map((r) => [r.orig, r.name.trim()]));
+    mutate((dd) => {
+      dd.journal_fields = fields;
+      dd.journal_template = legacyTemplate(fields);
+      if (!Object.keys(map).length) return;
+      // une section renommée garde ses réponses passées
+      for (const dy of Object.values(dd.journals)) {
+        if (!dy.fields || !Object.keys(map).some((k) => k in dy.fields)) continue;
+        const nf = {};
+        for (const [k, v] of Object.entries(dy.fields)) if (!(k in map)) nf[k] = v;
+        for (const [k, v] of Object.entries(dy.fields)) if (k in map) nf[map[k]] = v;
+        dy.fields = nf;
+        const keys = [...fields.map((f) => f.name), ...Object.keys(nf).filter((k) => !fields.some((f) => f.name === k) && String(nf[k] || "").trim())];
+        dy.notes = composeNotes(keys, nf);
+      }
+    });
+    toast("Template saved");
+    onClose();
+  };
   return html`<${Modal} title="Journal template" onClose=${onClose}>
-    <p class="muted" style="margin-top:0">Each line ending with <code>:</code> becomes a field. Use <code>{date}</code> for the date.</p>
-    <${TextArea} value=${val} minRows=${10} onInput=${setVal} />
-    <div class="chips" style="margin:12px 0">${preview.map((p) => html`<span class="chip static">${p}</span>`)}${!preview.length && html`<span class="muted">No fields detected.</span>`}</div>
+    <p class="muted" style="margin-top:0">Build your daily plan. A <strong>Text</strong> section is a free text box; a <strong>Choice</strong> section lets you pick one answer (for example Bullish / Bearish / Neutral). Renaming a section keeps your past answers; deleting one hides it but never erases what you already wrote.</p>
+    <div class="tpl-list">
+      ${rows.map((r, i) => html`<div class="tpl-row" key=${r.id}>
+        <div class="tpl-top">
+          <input class="input" placeholder="Section name (e.g. Open directional)" value=${r.name} onInput=${(e) => upd(r.id, { name: e.target.value })} />
+          <${Segmented} value=${r.type} options=${[{ value: "text", label: "Text" }, { value: "choice", label: "Choice" }]} onChange=${(v) => upd(r.id, { type: v })} />
+          <button class="icon-btn" aria-label="Move up" disabled=${i === 0} onClick=${() => move(i, -1)}><${Icon} name="up" size=${16} /></button>
+          <button class="icon-btn" aria-label="Move down" disabled=${i === rows.length - 1} onClick=${() => move(i, 1)}><${Icon} name="down" size=${16} /></button>
+          <button class="icon-btn" aria-label="Delete section" onClick=${() => del(r.id)}><${Icon} name="trash" size=${16} /></button>
+        </div>
+        ${r.type === "choice" && html`<input class="input" placeholder="Options, separated by commas (e.g. Bullish, Bearish, Neutral)" value=${r.options} onInput=${(e) => upd(r.id, { options: e.target.value })} />
+          <div class="chips tight">${parseOpts(r.options).map((o) => html`<span class="chip static">${o}</span>`)}</div>`}
+        ${errors[i] && html`<div class="neg small-t">${errors[i]}</div>`}
+      </div>`)}
+    </div>
+    <div class="row gap" style="margin:12px 0"><button class="btn small" onClick=${() => add("text")}><${Icon} name="plus" size=${14} />Text section</button><button class="btn small" onClick=${() => add("choice")}><${Icon} name="plus" size=${14} />Choice section</button></div>
     <div class="row end gap">
       <button class="btn" onClick=${onClose}>Cancel</button>
-      <button class="btn primary" onClick=${() => (mutate((dd) => (dd.journal_template = val)), toast("Template saved"), onClose())}>Save template</button>
+      <button class="btn primary" disabled=${bad} onClick=${save}>Save template</button>
     </div>
   <//>`;
 }
