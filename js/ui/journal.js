@@ -93,12 +93,12 @@ export function JournalView() {
     <div class="page-head">
       <div>
         <h1>Journal</h1>
-        <div class="muted row gap-s wrap">${dateLabel(date)}${st.kind && html`<span class="day-tag ${cls}">${st.label}</span>`}</div>
+        <div class="muted row gap-s wrap">${dateLabel(date)}<span class="day-tag ${cls || "on"}">${st.kind ? st.label : "Trading day"}</span></div>
       </div>
       <div class="row gap wrap">
         <div class="row gap-s">
           <button class="icon-btn bordered" aria-label="Previous day" onClick=${() => setUI({ date: addDays(date, -1) })}><${Icon} name="left" /></button>
-          <input type="date" class="input date ${cls}" value=${date} max=${today} onChange=${(e) => e.target.value && setUI({ date: e.target.value })} />
+          <input type="date" class="input date ${cls || "on"}" value=${date} max=${today} onChange=${(e) => e.target.value && setUI({ date: e.target.value })} />
           <button class="icon-btn bordered" aria-label="Next day" disabled=${isToday} onClick=${() => setUI({ date: addDays(date, 1) })}><${Icon} name="right" /></button>
         </div>
         ${!isToday && html`<button class="btn" onClick=${() => setUI({ date: today })}>Today</button>`}
@@ -113,26 +113,25 @@ export function JournalView() {
         const [y, m, dd] = dt.split("-");
         const ds = dayStatus(d.plan, dt);
         const dot = ok ? "green" : ds.kind === "no" ? "red" : ds.off ? "gray" : dt === today ? "amber" : "";
-        return html`<button class="chip ${dt === date ? "active" : ""} ${stClass(ds)}" title=${ds.kind ? ds.label + (ds.title ? " — " + ds.title : "") : ""} onClick=${() => setUI({ date: dt })}>
+        return html`<button class="chip ${dt === date ? "active" : ""} ${stClass(ds) || "on"}" title=${ds.kind ? ds.label + (ds.title ? " — " + ds.title : "") : ""} onClick=${() => setUI({ date: dt })}>
           <span class="dot ${dot}"></span>${dt === today ? "Today" : `${dd}/${m}`}${ds.kind && ds.kind !== "early" && html`<span class="chip-tag">${ds.kind === "no" ? "No-trade" : ds.kind === "weekend" ? "Off" : "Closed"}</span>`}
         </button>`;
       })}
     </div>
 
-    ${st.kind
-      ? html`<div class="day-hero ${cls}">
-          <div class="day-hero-ic"><${Icon} name=${st.kind === "no" ? "alert" : st.kind === "early" ? "alert" : st.kind === "weekend" ? "moon" : "lock"} size=${34} /></div>
-          <div class="day-hero-tx">
-            <div class="day-hero-k">${st.label}</div>
-            ${st.title && html`<div class="day-hero-t">${st.title}</div>`}
-            <div class="day-hero-s">${st.kind === "early" ? "Shortened session — trade with care." : st.kind === "weekend" ? (isToday ? "Rest day — nothing to trade today." : "Rest day — nothing to trade.") : st.kind === "closed" ? (isToday ? "Markets are closed today." : "Markets were closed this day.") : isToday ? "No trading today — stay flat." : "No trading planned this day."}</div>
-          </div>
-          ${tradedOff && html`<span class="day-hero-warn"><${Icon} name="alert" size=${14} />You logged trades on this day</span>`}
-        </div>`
-      : null}
-    ${isToday && !st.off &&
-    html`<div class="banner ${filled ? "ok" : "warn"}"><${Icon} name=${filled ? "check" : "alert"} size=${16} />${filled ? "Journal filled for today" : "Journal not filled yet"}</div>`}
-    ${isToday && st.off && filled && html`<div class="banner ok"><${Icon} name="check" size=${16} />Journal filled for today</div>`}
+    <div class="day-hero ${cls || "on"}">
+      <div class="day-hero-ic"><${Icon} name=${st.kind === "no" || st.kind === "early" ? "alert" : st.kind === "weekend" ? "moon" : st.kind === "closed" ? "lock" : "logo"} size=${34} /></div>
+      <div class="day-hero-tx">
+        <div class="day-hero-k">${st.kind ? st.label : "Trading day"}</div>
+        <div class="day-hero-t">${st.kind ? st.title : "Markets open"}</div>
+        <div class="day-hero-s">${!st.kind ? (isToday ? "Markets are open — follow your plan." : "Markets were open this day.") : st.kind === "early" ? "Shortened session — trade with care." : st.kind === "weekend" ? (isToday ? "Rest day — nothing to trade today." : "Rest day — nothing to trade.") : st.kind === "closed" ? (isToday ? "Markets are closed today." : "Markets were closed this day.") : isToday ? "No trading today — stay flat." : "No trading planned this day."}</div>
+      </div>
+      <div class="day-hero-pills">
+        ${tradedOff && html`<span class="day-hero-pill warn"><${Icon} name="alert" size=${14} />You logged trades on this day</span>`}
+        ${dayTrades.length > 0 && html`<span class="day-hero-pill ${dayPnl >= 0 ? "pos" : "neg"}">${dayTrades.length} trade${dayTrades.length > 1 ? "s" : ""} · ${money(dayPnl, 0, true)}</span>`}
+        ${isToday && html`<span class="day-hero-pill ${filled ? "ok" : "warn"}"><${Icon} name=${filled ? "check" : "alert"} size=${14} />${filled ? "Journal filled" : "Journal not filled yet"}</span>`}
+      </div>
+    </div>
 
     <div class="journal-grid ${st.off && !dayTrades.length ? "is-off" : ""}">
       <${Card}
