@@ -297,15 +297,12 @@ export function DashboardView() {
     <div class="kpi-grid">
       <${Kpi} label="Net P&L" value=${money(st.total, 0, true)} tone=${tone(st.total)} />
       <${Kpi} label="Win rate" value=${st.wr.toFixed(1) + "%"} sub=${`${st.wins}W · ${st.losses}L`} />
-      <${Kpi} label="Profit factor" value=${st.pf === Infinity ? "∞" : st.pf.toFixed(2)} />
       <${Kpi} label="Expectancy" value=${money(st.expectancy, 0, true)} tone=${tone(st.expectancy)} />
       <${Kpi} label="Max drawdown" value=${money(st.maxDd, 0)} tone=${st.maxDd < 0 ? "neg" : ""} />
       <${Kpi} label="ATH" value=${money(st.ath, 0)} tone="pos" />
       <${Kpi} label="Trades" value=${st.n} sub=${`Streak ${st.maxWinStreak}W / ${st.maxLossStreak}L`} />
       <${Kpi} label="Total R" value=${fmtR(st.totalR, true)} tone=${tone(st.totalR)} />
-      <${Kpi} label="Avg R" value=${fmtR(st.avgR, true)} tone=${tone(st.avgR)} />
       <${Kpi} label="Avg win / loss" value=${`${money(st.avgWin, 0)} / ${money(st.avgLoss, 0)}`} />
-      <${Kpi} label="Best / worst R" value=${`${st.bestR.toFixed(2)} / ${st.worstR.toFixed(2)}`} />
     </div>
 
     <div class="dash-grid">
