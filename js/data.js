@@ -16,6 +16,7 @@ export function emptyData() {
     trading_notes: { General: "" },
     log_targets: {},
     log_target_cur: {}, // devise dans laquelle chaque cible a été saisie
+    log_kind: {}, // "live" | "backtest" par log (non défini : deviné d'après le nom)
     setup_options: ["Open", "Macro", "Sb"],
     risk_options: [0.25, 0.5, 0.75, 1],
     rr_options: [2, 3, 4, 5],
@@ -93,6 +94,7 @@ export function normalize(raw) {
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
+  d.log_kind = raw.log_kind && typeof raw.log_kind === "object" ? raw.log_kind : {};
   // anciennes cibles sans devise : elles ont été saisies telles qu'affichées -> on les fige dans la devise d'affichage actuelle
   for (const k of Object.keys(d.log_targets)) if (!d.log_target_cur[k]) d.log_target_cur[k] = d.settings.inv_currency === "CAD" ? "CAD" : "USD";
   if (raw.setup_options?.length) d.setup_options = raw.setup_options;
@@ -117,12 +119,18 @@ export function normalize(raw) {
   return d;
 }
 
-// Log "Main" : union des logs inclus (doublons exacts entre logs retirés), trié par date.
-export function computeMain(data) {
+// Type d'un log : "live" (compte réel) ou "backtest". Sans choix explicite, un nom contenant "backtest" est un backtest.
+export function logKind(data, name) {
+  const k = data.log_kind && data.log_kind[name];
+  return k === "backtest" || k === "live" ? k : /back-?test/i.test(name) ? "backtest" : "live";
+}
+
+// Union de logs (doublons exacts entre logs retirés), triée par date.
+export function combineLogs(data, names) {
   const taken = new Map();
   const rows = [];
-  for (const [name, list] of Object.entries(data.trade_logs)) {
-    if (name === "Main" || data.log_linked[name] === false) continue;
+  for (const name of names) {
+    const list = data.trade_logs[name] || [];
     const local = new Map();
     for (const r of list) {
       const key = JSON.stringify(COLUMNS.map((c) => r[c] ?? null));
@@ -135,6 +143,16 @@ export function computeMain(data) {
     }
   }
   return rows.map((r, i) => ({ r, i })).sort((a, b) => dayOf(a.r).localeCompare(dayOf(b.r)) || a.i - b.i).map((x) => x.r);
+}
+
+// Log "Main" : union des logs inclus ("Include in Main").
+export function computeMain(data) {
+  return combineLogs(data, Object.keys(data.trade_logs).filter((n) => n !== "Main" && data.log_linked[n] !== false));
+}
+
+// Tous les trades des logs d'un type ("live" ou "backtest"), quel que soit "Include in Main".
+export function kindRows(data, kind) {
+  return combineLogs(data, Object.keys(data.trade_logs).filter((n) => n !== "Main" && logKind(data, n) === kind));
 }
 
 export function withCumulative(rows) {
@@ -167,6 +185,7 @@ export function serialize(data) {
     trading_notes: data.trading_notes,
     log_targets: data.log_targets,
     log_target_cur: data.log_target_cur,
+    log_kind: data.log_kind,
     setup_options: data.setup_options,
     risk_options: data.risk_options,
     rr_options: data.rr_options,

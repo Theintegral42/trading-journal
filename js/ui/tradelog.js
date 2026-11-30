@@ -1,6 +1,6 @@
 import { html, useState } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI, mainRows } from "../store.js";
-import { COLUMNS, normRow, normDirection, computeR, dayOf, logNames, withCumulative } from "../data.js";
+import { COLUMNS, normRow, normDirection, computeR, dayOf, logNames, withCumulative, logKind } from "../data.js";
 import { todayStr, money, baseCurrency, num, parseCSV, readFileText, readFileBuffer, loadScript } from "../util.js";
 import { Icon, Card, Modal, Segmented, Field, Empty, toast, confirmDialog } from "./components.js";
 
@@ -12,7 +12,10 @@ export function LogPicker({ withNew = false, onNew }) {
   const s = useStore();
   const cur = currentLog(s);
   return html`<div class="chips scroll">
-    ${logNames(s.data).map((n) => html`<button class="chip ${n === cur ? "active" : ""}" onClick=${() => setUI({ log: n })}>${n === "Main" && html`<${Icon} name="folder" size=${14} />`}${n}</button>`)}
+    ${logNames(s.data).map((n) => {
+      const k = n === "Main" ? "" : logKind(s.data, n);
+      return html`<button class="chip ${n === cur ? "active" : ""} ${k === "backtest" ? "kind-bt" : ""}" onClick=${() => setUI({ log: n })}>${n === "Main" && html`<${Icon} name="folder" size=${14} />`}${k === "live" && html`<span class="dot green"></span>`}${n}${k === "backtest" && html`<span class="chip-tag bt">Backtest</span>`}</button>`;
+    })}
     ${withNew && html`<button class="chip add" onClick=${onNew}><${Icon} name="plus" size=${14} />New log</button>`}
   </div>`;
 }
@@ -55,6 +58,7 @@ export function TradeLogView() {
       delete dd.trade_logs[log];
       delete dd.log_targets[log];
       delete dd.log_target_cur[log];
+      delete dd.log_kind[log];
       delete dd.log_linked[log];
     });
     setUI({ log: "Main" });
@@ -111,6 +115,7 @@ export function TradeLogView() {
     ${isMain
       ? html`<div class="banner info"><${Icon} name="folder" size=${16} />Main is read-only: it combines all logs that have “Include in Main” enabled.</div>`
       : html`<div class="toolbar">
+          <div class="row gap-s wrap"><${Segmented} value=${logKind(d, log)} options=${[{ value: "live", label: "Live account" }, { value: "backtest", label: "Backtest" }]} onChange=${(v) => mutate((dd) => (dd.log_kind[log] = v))} /></div>
           <label class="switch"><input type="checkbox" checked=${linked} onChange=${(e) => mutate((dd) => (dd.log_linked[log] = e.target.checked))} /><span></span>Include in Main</label>
           <div class="row gap-s wrap">
             <button class="btn small ghost" onClick=${() => setModal("lists")}><${Icon} name="settings" size=${14} />Lists</button>
@@ -158,7 +163,7 @@ export function TradeLogView() {
         const rebuilt = {};
         for (const [k, v] of Object.entries(dd.trade_logs)) rebuilt[k === log ? n : k] = v;
         dd.trade_logs = rebuilt;
-        for (const key of ["log_targets", "log_target_cur", "log_linked"]) if (log in dd[key]) { dd[key][n] = dd[key][log]; delete dd[key][log]; }
+        for (const key of ["log_targets", "log_target_cur", "log_linked", "log_kind"]) if (log in dd[key]) { dd[key][n] = dd[key][log]; delete dd[key][log]; }
       });
       setUI({ log: n });
       setModal(null);

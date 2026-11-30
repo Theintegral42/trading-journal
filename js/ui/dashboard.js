@@ -1,12 +1,12 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
-import { computeStats, groupStats, periodFilter, dayOf, normDirection, isOpen } from "../data.js";
+import { computeStats, groupStats, periodFilter, dayOf, normDirection, isOpen, logKind, kindRows } from "../data.js";
 import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, displayCurrency, todayStr, addDays, fmtDate } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
 import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
 import { LogPicker, currentLog } from "./tradelog.js";
 
-const GREEN = "#22c55e", RED = "#ef4444", BLUE = "#60a5fa", GRID = "rgba(255,255,255,0.06)";
+const GREEN = "#22c55e", RED = "#ef4444", BLUE = "#60a5fa", AMBER = "#f59e0b", GRID = "rgba(255,255,255,0.06)";
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function Kpi({ label, value, tone = "", sub }) {
@@ -126,6 +126,8 @@ export function DashboardView() {
   const [curveFrom, setCurveFrom] = useState(""); // dates de la période "Custom"
   const [curveTo, setCurveTo] = useState("");
   const [month, setMonth] = useState(null);
+  const [cmpMetric, setCmpMetric] = useState("$"); // carte Live vs Backtest : cumul en $ ou en R
+  const kind = log === "Main" ? "" : logKind(d, log); // "live" | "backtest" pour un log précis
 
   const all = (log === "Main" ? mainRows() : d.trade_logs[log] || []).filter((r) => dayOf(r));
   const openN = all.filter(isOpen).length;
@@ -165,7 +167,7 @@ export function DashboardView() {
   const dd = rows.map((r, i) => ((peakAll = Math.max(peakAll, eqAll[i])), eqAll[i] - peakAll));
 
   const header = html`<div class="page-head">
-    <div><h1>Dashboard</h1><div class="muted">${log}</div></div>
+    <div><h1>Dashboard</h1><div class="muted">${log}${kind && html`<span class="kind-pill ${kind}">${kind === "live" ? "Live account" : "Backtest"}</span>`}</div></div>
   </div>`;
 
   if (!sorted.length) {
@@ -195,6 +197,28 @@ export function DashboardView() {
   const F = displayFactor(); // conversion devise de base -> devise d'affichage (graphiques)
   const axis = { grid: { color: GRID }, border: { display: false }, ticks: { color: "#8b93a7" } };
   const tip = { backgroundColor: "#0b0d12", borderColor: "#2a2f3a", borderWidth: 1, padding: 10, titleColor: "#e6e9f0", bodyColor: "#c5cad6", displayColors: false };
+
+  // --- comparaison Live vs Backtest (tous les logs de chaque type, quel que soit "Include in Main") ---
+  const closedOf = (k) => kindRows(d, k).filter((r) => dayOf(r) && !isOpen(r));
+  const cmp = ["live", "backtest"].map((k) => {
+    const list = closedOf(k);
+    let c = 0;
+    const pts = [{ x: 0, y: 0 }, ...list.map((r, i) => ({ x: i + 1, y: round2((c += cmpMetric === "R" ? num(r.R) : num(r.PnL) * F)) }))];
+    return { k, rows: list, st: computeStats(list), pts };
+  });
+  const [cLive, cBt] = cmp;
+  const CMP_ROWS = [
+    ["Trades", (x) => x.n, (v) => String(v), false],
+    ["Net P&L", (x) => x.total, (v) => money(v, 0, true), true],
+    ["Win rate", (x) => x.wr, (v) => v.toFixed(1) + "%", true],
+    ["Profit factor", (x) => x.pf, (v) => (v === Infinity ? "∞" : v.toFixed(2)), true],
+    ["Expectancy", (x) => x.expectancy, (v) => money(v, 0, true), true],
+    ["Avg R", (x) => x.avgR, (v) => fmtR(v, true), true],
+    ["Total R", (x) => x.totalR, (v) => fmtR(v, true), true],
+    ["Max drawdown", (x) => x.maxDd, (v) => money(v, 0), true],
+    ["Avg win", (x) => x.avgWin, (v) => money(v, 0), true],
+    ["Avg loss", (x) => x.avgLoss, (v) => money(v, 0), true],
+  ];
 
   return html`<div class="page">
     ${header}
@@ -229,7 +253,7 @@ export function DashboardView() {
     </div>
 
     <div class="dash-grid">
-      <${Card} title="Equity curve" class="span-2" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
+      <${Card} title=${html`Equity curve${kind && html`<span class="kind-pill ${kind}">${kind === "live" ? "Live" : "Backtest"}</span>`}`} class="span-2" actions=${html`<span class="muted small-t curve-sum">${crows.length} trade${crows.length === 1 ? "" : "s"} · <strong class=${tone(curvePnl)}>${money(curvePnl, 0, true)}</strong></span><${Segmented} value=${curvePeriod} options=${CURVE_PERIODS} onChange=${setCurvePeriod} />`}>
         ${curvePeriod === "Custom" && html`<div class="curve-range">
           <label class="muted small-t">From<input class="input" type="date" value=${cFrom} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveFrom(e.target.value)} /></label>
           <label class="muted small-t">To<input class="input" type="date" value=${cTo} min=${firstDay} max=${lastDay} onInput=${(e) => setCurveTo(e.target.value)} /></label>
@@ -245,19 +269,21 @@ export function DashboardView() {
             datasets: [
               {
                 data: eq.map((v, i) => ({ x: i, y: round2(v * F) })),
-                borderColor: BLUE,
+                borderColor: kind === "backtest" ? AMBER : BLUE,
+                borderDash: kind === "backtest" ? [7, 5] : [],
                 borderWidth: 2,
                 pointRadius: crows.length > 80 ? 0 : 3,
                 pointHoverRadius: 5,
-                pointBackgroundColor: BLUE,
+                pointBackgroundColor: kind === "backtest" ? AMBER : BLUE,
                 tension: 0.3, // courbe adoucie
                 fill: true,
                 backgroundColor: (c) => {
                   const a = c.chart.chartArea;
                   if (!a) return "transparent";
                   const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
-                  g.addColorStop(0, "rgba(96,165,250,0.35)");
-                  g.addColorStop(1, "rgba(96,165,250,0)");
+                  const rgb = kind === "backtest" ? "245,158,11" : "96,165,250";
+                  g.addColorStop(0, `rgba(${rgb},0.35)`);
+                  g.addColorStop(1, `rgba(${rgb},0)`);
                   return g;
                 },
               },
@@ -275,6 +301,56 @@ export function DashboardView() {
         ${crows.length > 0 && html`<div class="muted small-t curve-tip">Tip: drag across the chart to zoom on a period.</div>`}
       <//>
 
+      <${Card} title=${html`Live vs Backtest`} class="span-2" actions=${html`<span class="muted small-t">All logs of each type</span><${Segmented} value=${cmpMetric} options=${[{ value: "$", label: displayCurrency() }, { value: "R", label: "R" }]} onChange=${setCmpMetric} />`}>
+        ${cLive.rows.length + cBt.rows.length === 0
+          ? html`<div class="muted" style="padding:30px 0;text-align:center">No closed trades yet. Mark each trade log as Live account or Backtest in the Trade Log tab.</div>`
+          : html`<div class="cmp-grid">
+              <div>
+                <${ChartCanvas}
+                  type="line"
+                  height=${280}
+                  data=${{
+                    datasets: cmp.filter((x) => x.rows.length).map((x) => ({
+                      label: (x.k === "live" ? "Live" : "Backtest") + " (" + x.rows.length + ")",
+                      data: x.pts,
+                      borderColor: x.k === "live" ? BLUE : AMBER,
+                      backgroundColor: x.k === "live" ? BLUE : AMBER,
+                      borderDash: x.k === "live" ? [] : [7, 5],
+                      borderWidth: 2.2,
+                      pointRadius: x.rows.length > 60 ? 0 : 2.5,
+                      pointHoverRadius: 5,
+                      tension: 0.25,
+                    })),
+                  }}
+                  options=${{
+                    interaction: { mode: "nearest", axis: "x", intersect: false },
+                    plugins: {
+                      legend: { display: true, labels: { color: "#c5cad6", usePointStyle: true, boxWidth: 8 } },
+                      tooltip: { ...tip, displayColors: true, callbacks: { title: (i) => "Trade #" + i[0].parsed.x, label: (c) => c.dataset.label.split(" (")[0] + ": " + (cmpMetric === "R" ? fmtR(c.parsed.y, true) : money(c.parsed.y / F, 0, true)) } },
+                    },
+                    scales: {
+                      x: { type: "linear", min: 0, grid: { display: false }, border: { display: false }, ticks: { color: "#8b93a7", precision: 0, maxTicksLimit: 10 }, title: { display: true, text: "Trade #", color: "#8b93a7" } },
+                      y: { ...axis, ticks: { ...axis.ticks, callback: (v) => (cmpMetric === "R" ? v + "R" : displaySymbol() + v.toLocaleString()) } },
+                    },
+                  }}
+                />
+              </div>
+              <div class="table-wrap">
+                <table class="table compact cmp">
+                  <thead><tr><th></th><th class="num"><span class="kind-pill live">Live</span></th><th class="num"><span class="kind-pill backtest">Backtest</span></th></tr></thead>
+                  <tbody>${CMP_ROWS.map(([label, get, fmt, rank]) => {
+                    const a = cLive.rows.length ? get(cLive.st) : null, b = cBt.rows.length ? get(cBt.st) : null;
+                    const win = rank && a != null && b != null && a !== b ? (a > b ? "a" : "b") : "";
+                    const t = (v) => (rank && label !== "Trades" && label !== "Win rate" && label !== "Profit factor" ? tone(v) : "");
+                    return html`<tr><td class="muted">${label}</td>
+                      <td class="num ${t(a)} ${win === "a" ? "best" : ""}">${a == null ? "—" : fmt(a)}</td>
+                      <td class="num ${t(b)} ${win === "b" ? "best" : ""}">${b == null ? "—" : fmt(b)}</td></tr>`;
+                  })}</tbody>
+                </table>
+                ${(!cLive.rows.length || !cBt.rows.length) && html`<div class="muted small-t" style="padding:8px 10px">${!cLive.rows.length ? "No live trades yet" : "No backtest trades yet"} — mark a log as ${!cLive.rows.length ? "Live account" : "Backtest"} in the Trade Log tab to compare.</div>`}
+              </div>
+            </div>`}
+      <//>
       <${Card} title="Calendar" actions=${html`<button class="icon-btn" disabled=${mi <= 0} onClick=${() => setMonth(months[mi - 1])} aria-label="Previous month"><${Icon} name="left" /></button><button class="icon-btn" disabled=${mi >= months.length - 1} onClick=${() => setMonth(months[mi + 1])} aria-label="Next month"><${Icon} name="right" /></button>`}>
         <${CalendarGrid} month=${calMonth} rows=${rows} plan=${d.plan} />
       <//>
