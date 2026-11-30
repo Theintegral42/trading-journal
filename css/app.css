@@ -202,8 +202,19 @@ input.date { width: auto; }
 .chip.nt .chip-tag { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
 .input.date.nt { border-color: rgba(244, 63, 94, 0.55); }
 .input.date.off { border-style: dashed; }
-.banner.day-banner.off, .banner.day-banner.half { background: rgba(148, 163, 184, 0.1); border-color: rgba(148, 163, 184, 0.3); color: #cbd5e1; }
-.banner.day-banner.half { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }.cal-p { font-size: 0.78rem; font-weight: 700; text-align: right; }
+.day-hero { --c: 148, 163, 184; display: flex; align-items: center; gap: 20px; padding: 22px 26px; border-radius: 18px; border: 1px solid rgba(var(--c), 0.45); background: repeating-linear-gradient(135deg, rgba(var(--c), 0.13) 0 14px, rgba(var(--c), 0.05) 14px 28px); box-shadow: 0 0 0 4px rgba(var(--c), 0.06); flex-wrap: wrap; }
+.day-hero.nt { --c: 244, 63, 94; }
+.day-hero.half { --c: 245, 158, 11; }
+.day-hero-ic { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: rgba(var(--c), 0.2); color: rgb(var(--c)); border: 2px solid rgba(var(--c), 0.55); }
+.day-hero-tx { flex: 1; min-width: 200px; }
+.day-hero-k { font-size: 1.7rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.1; color: rgb(var(--c)); }
+.day-hero.off .day-hero-k { color: #e2e8f0; }
+.day-hero-t { font-size: 1.05rem; font-weight: 600; margin-top: 5px; color: var(--text); }
+.day-hero-s { font-size: 0.9rem; margin-top: 3px; color: var(--muted); }
+.day-hero-warn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+.journal-grid.is-off { opacity: 0.62; transition: opacity 0.15s; }
+.journal-grid.is-off:hover, .journal-grid.is-off:focus-within { opacity: 1; }
+@media (max-width: 700px) { .day-hero { padding: 16px; gap: 14px; } .day-hero-ic { width: 52px; height: 52px; } .day-hero-k { font-size: 1.3rem; } }.cal-p { font-size: 0.78rem; font-weight: 700; text-align: right; }
 
 /* tables */
 .table-wrap { overflow-x: auto; }

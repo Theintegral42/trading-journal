@@ -120,16 +120,21 @@ export function JournalView() {
     </div>
 
     ${st.kind
-      ? html`<div class="banner ${st.kind === "no" ? "err" : "info"} day-banner ${cls}">
-          <${Icon} name=${st.kind === "no" ? "alert" : st.kind === "early" ? "alert" : st.kind === "weekend" ? "moon" : "lock"} size=${16} />
-          <span><strong>${st.label}</strong>${st.title ? " — " + st.title : ""}${st.off ? (isToday ? ". No trading today." : ". No trading this day.") : ""}${tradedOff ? " You logged trades on this day." : ""}</span>
+      ? html`<div class="day-hero ${cls}">
+          <div class="day-hero-ic"><${Icon} name=${st.kind === "no" ? "alert" : st.kind === "early" ? "alert" : st.kind === "weekend" ? "moon" : "lock"} size=${34} /></div>
+          <div class="day-hero-tx">
+            <div class="day-hero-k">${st.label}</div>
+            ${st.title && html`<div class="day-hero-t">${st.title}</div>`}
+            <div class="day-hero-s">${st.kind === "early" ? "Shortened session — trade with care." : st.kind === "weekend" ? (isToday ? "Rest day — nothing to trade today." : "Rest day — nothing to trade.") : st.kind === "closed" ? (isToday ? "Markets are closed today." : "Markets were closed this day.") : isToday ? "No trading today — stay flat." : "No trading planned this day."}</div>
+          </div>
+          ${tradedOff && html`<span class="day-hero-warn"><${Icon} name="alert" size=${14} />You logged trades on this day</span>`}
         </div>`
       : null}
     ${isToday && !st.off &&
     html`<div class="banner ${filled ? "ok" : "warn"}"><${Icon} name=${filled ? "check" : "alert"} size=${16} />${filled ? "Journal filled for today" : "Journal not filled yet"}</div>`}
     ${isToday && st.off && filled && html`<div class="banner ok"><${Icon} name="check" size=${16} />Journal filled for today</div>`}
 
-    <div class="journal-grid ${st.off ? "is-off" : ""}">
+    <div class="journal-grid ${st.off && !dayTrades.length ? "is-off" : ""}">
       <${Card}
         title="News"
         class="area-news"
