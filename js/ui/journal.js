@@ -2,7 +2,8 @@ import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
 import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
-import { Icon, Card, Modal, Segmented, TextArea, Empty, toast } from "./components.js";
+import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
+import { TradeForm, currentLog } from "./tradelog.js";
 import { dayStatus } from "../events.js";
 
 const stClass = (st) => (st.kind === "no" ? "nt" : st.off ? "off" : st.kind === "early" ? "half" : "");
@@ -22,6 +23,7 @@ export function JournalView() {
   const [editing, setEditing] = useState(false);
   const [viewImg, setViewImg] = useState(false);
   const [showTpl, setShowTpl] = useState(false);
+  const [tform, setTform] = useState(null); // { log, index, row }
   const canEdit = isToday || editing;
 
   useEffect(() => setEditing(false), [date]);
@@ -75,7 +77,20 @@ export function JournalView() {
     return () => window.removeEventListener("paste", onPaste);
   }, [canEdit, date]);
 
-  const dayTrades = Object.entries(d.trade_logs).flatMap(([log, rows]) => rows.filter((r) => dayOf(r) === date).map((r) => ({ ...r, log })));
+  const dayTrades = Object.entries(d.trade_logs).flatMap(([log, rows]) => rows.map((r, i) => ({ r, i })).filter((x) => dayOf(x.r) === date).map((x) => ({ ...x.r, log, _i: x.i })));
+  const logPick = currentLog(s);
+  const saveTrade = (row, log, index) => {
+    mutate((dd) => {
+      const list = (dd.trade_logs[log] ??= []);
+      if (index == null) list.push(row);
+      else list[index] = row;
+    });
+    toast(index == null ? "Trade added" : "Trade updated");
+  };
+  const delTrade = async (t) => {
+    if (await confirmDialog({ title: "Delete trade", message: `This trade will be permanently removed from "${t.log}".`, confirmText: "Delete", danger: true }))
+      mutate((dd) => dd.trade_logs[t.log].splice(t._i, 1));
+  };
   const dayPnl = dayTrades.reduce((a, r) => a + (r.PnL || 0), 0);
 
   const dated = Object.keys(d.journals).sort().reverse().slice(0, 12);
@@ -176,12 +191,13 @@ export function JournalView() {
       <div class="area-side stack">
         <${Card}
           title="Trades this day"
-          actions=${dayTrades.length > 0 && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}
+          actions=${html`${dayTrades.length > 0 && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
         >
           ${dayTrades.length
             ? html`<div class="mini-trades">${dayTrades.map(
-                (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}</div></div>
-                  <div class="right"><div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div></div></div>`
+                (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t.Note ? " · " + t.Note : ""}</div></div>
+                  <div class="row gap-s"><div class="right"><div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div></div>
+                  <div class="mini-actions"><button class="icon-btn" aria-label="Edit trade" onClick=${() => setTform({ log: t.log, index: t._i, row: d.trade_logs[t.log][t._i] })}><${Icon} name="edit" size=${15} /></button><button class="icon-btn" aria-label="Delete trade" onClick=${() => delTrade(t)}><${Icon} name="trash" size=${15} /></button></div></div></div>`
               )}</div>`
             : html`<div class="muted">No trades logged for this day.</div>`}
         <//>
@@ -196,6 +212,7 @@ export function JournalView() {
 
     ${viewImg && html`<${Modal} title="News" wide=${true} onClose=${() => setViewImg(false)}><img class="full-img" src=${imgSrc(img)} alt="News" /><//>`}
     ${showTpl && html`<${TemplateEditor} onClose=${() => setShowTpl(false)} />`}
+    ${tform && html`<${TradeForm} initial=${tform.row} date=${date} pickLog=${true} defaultLog=${tform.log} onClose=${() => setTform(null)} onSave=${(row, lg) => (saveTrade(row, tform.index == null ? lg : tform.log, tform.index), setTform(null))} />`}
   </div>`;
 }
 

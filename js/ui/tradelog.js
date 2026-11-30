@@ -219,7 +219,7 @@ function ListsModal({ onClose }) {
   <//>`;
 }
 
-function TradeForm({ initial, onClose, onSave }) {
+export function TradeForm({ initial, onClose, onSave, date, pickLog = false, defaultLog = "" }) {
   const s = useStore();
   const d = s.data;
   const base = d.settings.r_base;
@@ -227,8 +227,10 @@ function TradeForm({ initial, onClose, onSave }) {
   const [f, setF] = useState(() =>
     initial
       ? { ...initial, Direction: normDirection(initial.Direction) || "Buy", Risque: initial.Risque ?? "", RR: initial.RR ?? "", PnL: initial.PnL }
-      : { Date: todayStr(), Symbole: "NQ", Setup: d.setup_options[0] || "", Direction: "Buy", Risque: d.risk_options[0] ?? "", RR: d.rr_options[0] ?? "", Résultat: "W", PnL: "", R: "", Note: "" }
+      : { Date: date || todayStr(), Symbole: "NQ", Setup: d.setup_options[0] || "", Direction: "Buy", Risque: d.risk_options[0] ?? "", RR: d.rr_options[0] ?? "", Résultat: "W", PnL: "", R: "", Note: "" }
   );
+  const logList = Object.keys(d.trade_logs);
+  const [lg, setLg] = useState(logList.includes(defaultLog) ? defaultLog : logList[0] || "");
   const [rTouched, setRTouched] = useState(editing && initial.Risque == null);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
   const pnl = num(f.PnL);
@@ -237,6 +239,7 @@ function TradeForm({ initial, onClose, onSave }) {
 
   return html`<${Modal} title=${editing ? "Edit trade" : "Add trade"} onClose=${onClose}>
     <div class="form-grid">
+      ${pickLog && !editing && html`<${Field} label="Trade log"><select class="input" value=${lg} onChange=${(e) => setLg(e.target.value)}>${logList.map((n) => html`<option value=${n}>${n}</option>`)}</select><//>`}
       <${Field} label="Date"><input type="date" class="input" value=${f.Date} onInput=${(e) => set({ Date: e.target.value })} /><//>
       <${Field} label="Symbol"><input class="input" value=${f.Symbole} onInput=${(e) => set({ Symbole: e.target.value })} /><//>
       <${Field} label="Setup">
@@ -273,7 +276,7 @@ function TradeForm({ initial, onClose, onSave }) {
           R: rTouched ? num(f.R) : autoR,
           Note: f.Note,
         };
-        onSave(row);
+        onSave(row, lg);
       }}>${editing ? "Save changes" : "Add trade"}</button>
     </div>
   <//>`;

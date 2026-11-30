@@ -161,7 +161,10 @@ input.date { width: auto; }
 .full-img { width: 100%; height: auto; border-radius: 8px; display: block; }
 .dropzone { border: 1.5px dashed var(--border2); border-radius: 12px; padding: 34px 12px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .mini-trades { display: flex; flex-direction: column; gap: 10px; }
-.mini-trade { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; background: #0e1118; border: 1px solid var(--border); border-radius: 10px; }
+.mini-trade { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #0e1118; border: 1px solid var(--border); border-radius: 10px; }
+.mini-trade > div:first-child { min-width: 0; }
+.mini-trade > div:first-child .small-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-actions { display: flex; gap: 2px; flex: none; }
 
 /* KPIs / dashboard */
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
