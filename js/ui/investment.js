@@ -122,8 +122,8 @@ function Overview({ pf, acc, onPrices, onLists }) {
       <${Card} title="Holdings" class="span-2" pad=${false} actions=${html`<button class="btn small" onClick=${onPrices}><${Icon} name="refresh" size=${14} />Update prices</button><button class="btn small ghost" onClick=${onLists}><${Icon} name="settings" size=${14} />Lists</button>`}>
         ${pf.open.length
           ? html`<div class="table-wrap"><table class="table responsive">
-            <thead><tr><th>Symbol</th><th>Class</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Total cost</th><th class="num">Price</th><th class="num">Actual value</th><th class="num">P&L</th><th class="num">Weight</th></tr></thead>
-            <tbody>${pf.open.map(
+            <thead><tr><th>Symbol</th><th>Class</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Total cost</th><th class="num">Price</th><th class="num">Actual value</th><th class="num">P&L ↓</th><th class="num">Weight</th></tr></thead>
+            <tbody>${[...pf.open].sort((a, b) => (b.hasPrice - a.hasPrice) || b.pnlPct - a.pnlPct).map(
               (p) => html`<tr>
                 <td data-label="Symbol" class="strong">${p.symbol}${p.currency === "CAD" ? html` <span class="pill">CAD</span>` : ""} <button class="icon-btn" aria-label="Rename" title="Rename" onClick=${() => setRenaming(p.symbol)}><${Icon} name="edit" size=${14} /></button></td>
                 <td data-label="Class"><select class="input mini" value=${p.class} onChange=${(e) => setClass(p.symbol, e.target.value)}><option value="" selected=${!p.class}>—</option>${d.inv_classes.map((c) => html`<option value=${c} selected=${p.class === c}>${c}</option>`)}</select></td>
