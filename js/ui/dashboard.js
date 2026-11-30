@@ -1,7 +1,7 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
 import { computeStats, groupStats, periodFilter, dayOf, normDirection } from "../data.js";
-import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, todayStr, addDays, fmtDate } from "../util.js";
+import { money, fmtR, num, pad, parseDate, round2, compactMoney, displayFactor, displaySymbol, baseCurrency, displayCurrency, todayStr, addDays, fmtDate } from "../util.js";
 import { KINDS, eventsByDay, eventsInRange, isNoTrade, monthRange } from "../events.js";
 import { Icon, Card, Segmented, Empty, ChartCanvas } from "./components.js";
 import { LogPicker, currentLog } from "./tradelog.js";
@@ -149,7 +149,12 @@ export function DashboardView() {
   const crows = curvePeriod === "Custom" ? sorted.filter((r) => dayOf(r) >= lo && dayOf(r) <= hi) : periodFilter(sorted, curvePeriod);
   const curvePnl = crows.reduce((a, r) => a + num(r.PnL), 0);
 
-  const target = log !== "Main" ? num(d.log_targets[log], 9000) : 0;
+  // La cible est enregistrée dans la devise où elle a été saisie (log_target_cur), puis convertie dans la devise de base.
+  const tVal = num(d.log_targets[log], 9000);
+  const tCur = d.log_target_cur[log] || baseCurrency();
+  const fxRate = Number(d.settings.fx_usdcad) > 0 ? Number(d.settings.fx_usdcad) : 0;
+  const tBase = tCur === baseCurrency() || !fxRate ? tVal : tCur === "CAD" ? tVal / fxRate : tVal * fxRate;
+  const target = log !== "Main" ? tBase : 0;
   const progress = target > 0 ? Math.min(Math.max(allStats.total / target, 0), 1) : 0;
 
   let cum = 0, peak = 0;
@@ -201,7 +206,7 @@ export function DashboardView() {
     html`<div class="card target">
       <div class="row between wrap gap">
         <div class="row gap-s"><${Icon} name="target" size=${18} /><strong>Target</strong><span class="muted">${money(allStats.total, 0)} / ${money(target, 0)}</span></div>
-        <div class="row gap-s"><span class="muted small-t">${"Target (" + baseCurrency() + ")"}</span><input class="input narrow" type="number" step="500" value=${target} onChange=${(e) => mutate((x) => (x.log_targets[log] = num(e.target.value)))} /></div>
+        <div class="row gap-s"><span class="muted small-t">${"Target (" + displayCurrency() + ")"}</span><input class="input narrow" type="number" step="500" value=${Math.round(target * displayFactor())} onChange=${(e) => mutate((x) => { x.log_targets[log] = num(e.target.value); x.log_target_cur[log] = displayCurrency(); })} /></div>
       </div>
       <div class="progress"><div class="bar ${allStats.total < 0 ? "neg" : ""}" style=${{ width: progress * 100 + "%" }}></div></div>
       <div class="muted small-t">${(progress * 100).toFixed(0)}% reached</div>

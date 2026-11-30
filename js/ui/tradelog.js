@@ -54,6 +54,7 @@ export function TradeLogView() {
     mutate((dd) => {
       delete dd.trade_logs[log];
       delete dd.log_targets[log];
+      delete dd.log_target_cur[log];
       delete dd.log_linked[log];
     });
     setUI({ log: "Main" });
@@ -157,7 +158,7 @@ export function TradeLogView() {
         const rebuilt = {};
         for (const [k, v] of Object.entries(dd.trade_logs)) rebuilt[k === log ? n : k] = v;
         dd.trade_logs = rebuilt;
-        for (const key of ["log_targets", "log_linked"]) if (log in dd[key]) { dd[key][n] = dd[key][log]; delete dd[key][log]; }
+        for (const key of ["log_targets", "log_target_cur", "log_linked"]) if (log in dd[key]) { dd[key][n] = dd[key][log]; delete dd[key][log]; }
       });
       setUI({ log: n });
       setModal(null);

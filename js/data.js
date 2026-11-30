@@ -15,6 +15,7 @@ export function emptyData() {
     journal_template: DEFAULT_TEMPLATE,
     trading_notes: { General: "" },
     log_targets: {},
+    log_target_cur: {}, // devise dans laquelle chaque cible a été saisie
     setup_options: ["Open", "Macro", "Sb"],
     risk_options: [0.25, 0.5, 0.75, 1],
     rr_options: [2, 3, 4, 5],
@@ -91,6 +92,7 @@ export function normalize(raw) {
   d.journal_template = raw.journal_template || DEFAULT_TEMPLATE;
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
+  d.log_target_cur = raw.log_target_cur || {};
   if (raw.setup_options?.length) d.setup_options = raw.setup_options;
   if (raw.risk_options?.length) d.risk_options = raw.risk_options.map(Number);
   if (raw.rr_options?.length) d.rr_options = raw.rr_options.map(Number);
@@ -162,6 +164,7 @@ export function serialize(data) {
     journal_template: data.journal_template,
     trading_notes: data.trading_notes,
     log_targets: data.log_targets,
+    log_target_cur: data.log_target_cur,
     setup_options: data.setup_options,
     risk_options: data.risk_options,
     rr_options: data.rr_options,
