@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
-import { store, useStore, mutate, setUI } from "../store.js";
+import { store, useStore, mutate, setUI, mainRows } from "../store.js";
 import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection, isOpen } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
@@ -77,7 +77,8 @@ export function JournalView() {
     return () => window.removeEventListener("paste", onPaste);
   }, [canEdit, date]);
 
-  const dayTrades = Object.entries(d.trade_logs).flatMap(([log, rows]) => rows.map((r, i) => ({ r, i })).filter((x) => dayOf(x.r) === date).map((x) => ({ ...x.r, log, _i: x.i })));
+  const mainSet = new Set(mainRows()); // trades comptés dans Main (logs liés, doublons exclus) = ceux du Dashboard
+  const dayTrades = Object.entries(d.trade_logs).flatMap(([log, rows]) => rows.map((r, i) => ({ r, i })).filter((x) => dayOf(x.r) === date).map((x) => ({ ...x.r, log, _i: x.i, _main: mainSet.has(x.r) })));
   const logPick = currentLog(s);
   const saveTrade = (row, log, index) => {
     mutate((dd) => {
@@ -91,8 +92,11 @@ export function JournalView() {
     if (await confirmDialog({ title: "Delete trade", message: `This trade will be permanently removed from "${t.log}".`, confirmText: "Delete", danger: true }))
       mutate((dd) => dd.trade_logs[t.log].splice(t._i, 1));
   };
-  const openToday = dayTrades.filter(isOpen).length;
-  const dayPnl = dayTrades.reduce((a, r) => a + (isOpen(r) ? 0 : r.PnL || 0), 0);
+  const counted = dayTrades.filter((t) => t._main);
+  const outside = dayTrades.filter((t) => !t._main);
+  const openToday = counted.filter(isOpen).length;
+  const dayPnl = counted.reduce((a, r) => a + (isOpen(r) ? 0 : r.PnL || 0), 0);
+  const outsideByLog = Object.entries(outside.reduce((o, t) => ((o[t.log] = (o[t.log] || 0) + (isOpen(t) ? 0 : t.PnL || 0)), o), {}));
 
   const dated = Object.keys(d.journals).sort().reverse().slice(0, 12);
   const strip = [...new Set([today, ...dated])].sort().reverse().slice(0, 10);
@@ -144,7 +148,8 @@ export function JournalView() {
       </div>
       <div class="day-hero-pills">
         ${tradedOff && html`<span class="day-hero-pill warn"><${Icon} name="alert" size=${14} />You logged trades on this day</span>`}
-        ${dayTrades.length > 0 && html`<span class="day-hero-pill ${dayPnl >= 0 ? "pos" : "neg"}">${dayTrades.length} trade${dayTrades.length > 1 ? "s" : ""}${openToday ? ` (${openToday} open)` : ""}${openToday < dayTrades.length ? " · " + money(dayPnl, 0, true) : ""}</span>`}
+        ${counted.length > 0 && html`<span class="day-hero-pill ${dayPnl >= 0 ? "pos" : "neg"}">${counted.length} trade${counted.length > 1 ? "s" : ""}${openToday ? ` (${openToday} open)` : ""}${openToday < counted.length ? " · " + money(dayPnl, 0, true) : ""}</span>`}
+        ${outside.length > 0 && html`<span class="day-hero-pill" title="Trades from logs that are not included in Main">+${outside.length} not in Main</span>`}
         ${(isToday || st.off) && html`<span class="day-hero-pill ${filled ? "ok" : st.off ? "" : "warn"}"><${Icon} name=${filled ? "check" : st.off ? "moon" : "alert"} size=${14} />${filled ? "Journal filled" : st.off ? "No journal needed" : "Journal not filled yet"}</span>`}
       </div>
     </div>
@@ -192,15 +197,16 @@ export function JournalView() {
       <div class="area-side stack">
         <${Card}
           title="Trades this day"
-          actions=${html`${dayTrades.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
+          actions=${html`${counted.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
         >
           ${dayTrades.length
             ? html`<div class="mini-trades">${dayTrades.map(
-                (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t.Note ? " · " + t.Note : ""}</div></div>
+                (t) => html`<div class="mini-trade ${t._main ? "" : "out"}"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t._main ? "" : " · not in Main"}${t.Note ? " · " + t.Note : ""}</div></div>
                   <div class="row gap-s"><div class="right">${isOpen(t) ? html`<span class="pill open">Open</span>` : html`<div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div>`}</div>
                   <div class="mini-actions"><button class="icon-btn" aria-label="Edit trade" onClick=${() => setTform({ log: t.log, index: t._i, row: d.trade_logs[t.log][t._i] })}><${Icon} name="edit" size=${15} /></button><button class="icon-btn" aria-label="Delete trade" onClick=${() => delTrade(t)}><${Icon} name="trash" size=${15} /></button></div></div></div>`
               )}</div>`
             : html`<div class="muted">No trades logged for this day.</div>`}
+          ${outside.length > 0 && html`<div class="out-note"><${Icon} name="alert" size=${14} /><span>${outsideByLog.map(([l, v]) => `${l}: ${money(v, 0, true)}`).join(" · ")} — these logs are not included in Main, so they are not counted in the total above or on the Dashboard (Main). Open that log on the Dashboard to see them.</span></div>`}
         <//>
 
         <${Card} title="Emotions / personal notes">

@@ -394,3 +394,6 @@ input.date { width: auto; }
 .chips.tight .chip { padding: 5px 12px; font-size: 0.83rem; }
 .chip-input { width: 120px; padding: 5px 12px; border-radius: 999px; font-size: 0.83rem; flex: none; }
 .chip-input.active { border-color: rgba(106, 167, 255, 0.6); }
+.mini-trade.out { opacity: 0.72; border-style: dashed; }
+.out-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 0.8rem; line-height: 1.4; color: #cbd5e1; background: rgba(148, 163, 184, 0.1); border: 1px dashed rgba(148, 163, 184, 0.35); }
+.out-note .icon { flex: none; margin-top: 2px; }
