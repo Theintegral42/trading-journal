@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors-ligne (réseau d'abord, cache en secours).
-const CACHE = "tj-v2.12.5";
+const CACHE = "tj-v2.12.6";
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
