@@ -190,7 +190,20 @@ input.date { width: auto; }
 .cal-ev.cl { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
 .cal-c.nt { border-color: rgba(244, 63, 94, 0.5); background: rgba(244, 63, 94, 0.07); }
 .cal-c.cl { border-style: dashed; }
-.cal-p { font-size: 0.78rem; font-weight: 700; text-align: right; }
+.cal-c.we:not(.w):not(.l):not(.nt) { background: rgba(148, 163, 184, 0.06); border-style: dashed; opacity: 0.7; }
+
+/* Journal : jours sans trading (week-end, marché fermé, No-trade) */
+.day-tag { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.day-tag.nt { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+.day-tag.half { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.chip.nt { border-color: rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.08); }
+.chip.off { border-style: dashed; }
+.chip-tag { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
+.chip.nt .chip-tag { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+.input.date.nt { border-color: rgba(244, 63, 94, 0.55); }
+.input.date.off { border-style: dashed; }
+.banner.day-banner.off, .banner.day-banner.half { background: rgba(148, 163, 184, 0.1); border-color: rgba(148, 163, 184, 0.3); color: #cbd5e1; }
+.banner.day-banner.half { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }.cal-p { font-size: 0.78rem; font-weight: 700; text-align: right; }
 
 /* tables */
 .table-wrap { overflow-x: auto; }

@@ -375,7 +375,8 @@ function CalendarGrid({ month, rows, plan }) {
             const evCls = ev ? (isNoTrade(ev) ? "nt" : "cl") : "";
             const first = ev && (ev.find((e) => KINDS[e.kind].level === "no") || ev[0]);
             const tag = first && html`<span class="cal-ev ${evCls}">${KINDS[first.kind].code}${ev.length > 1 ? " +" + (ev.length - 1) : ""}</span>`;
-            return html`<div class="cal-c ${v ? (v.pnl >= 0 ? "w" : "l") : ""} ${evCls}" style=${{ background: bg }} tabindex=${info ? 0 : undefined} onMouseEnter=${info ? (e) => openPop(e, key, cnt) : undefined} onMouseLeave=${info ? () => setPop(null) : undefined} onFocus=${info ? (e) => openPop(e, key, cnt) : undefined} onBlur=${info ? () => setPop(null) : undefined} onClick=${info ? (e) => (pop?.key === key ? setPop(null) : openPop(e, key, cnt)) : undefined}>
+            const we = (offset + dn - 1) % 7 >= 5 ? "we" : "";
+            return html`<div class="cal-c ${v ? (v.pnl >= 0 ? "w" : "l") : ""} ${evCls} ${we}" style=${{ background: bg }} tabindex=${info ? 0 : undefined} onMouseEnter=${info ? (e) => openPop(e, key, cnt) : undefined} onMouseLeave=${info ? () => setPop(null) : undefined} onFocus=${info ? (e) => openPop(e, key, cnt) : undefined} onBlur=${info ? () => setPop(null) : undefined} onClick=${info ? (e) => (pop?.key === key ? setPop(null) : openPop(e, key, cnt)) : undefined}>
               <div class="cal-top"><span class="cal-d">${dn}</span>${first && v && tag}</div>${v ? html`<span class="cal-p">${compactMoney(v.pnl)}</span>` : first && tag}</div>`;
           }),
           html`<div class="cal-c week ${any ? (wt >= 0 ? "pos" : "neg") : ""}">${any ? compactMoney(wt) : ""}</div>`,

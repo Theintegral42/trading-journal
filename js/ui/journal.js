@@ -3,6 +3,10 @@ import { store, useStore, mutate, setUI } from "../store.js";
 import { HARDCODED_FIELDS, templateSections, composeNotes, journalFilled, dayOf, normDirection } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast } from "./components.js";
+import { dayStatus } from "../events.js";
+
+const stClass = (st) => (st.kind === "no" ? "nt" : st.off ? "off" : st.kind === "early" ? "half" : "");
+const stIcon = { no: "alert", weekend: "moon", closed: "lock" };
 
 function dateLabel(date) {
   return parseDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -77,6 +81,9 @@ export function JournalView() {
   const dated = Object.keys(d.journals).sort().reverse().slice(0, 12);
   const strip = [...new Set([today, ...dated])].sort().reverse().slice(0, 10);
 
+  const st = dayStatus(d.plan, date);
+  const cls = stClass(st);
+  const tradedOff = st.kind === "no" && dayTrades.length > 0;
   const img = day?.news_image;
   const hasFields = Object.keys(saved).length > 0;
 
@@ -86,12 +93,12 @@ export function JournalView() {
     <div class="page-head">
       <div>
         <h1>Journal</h1>
-        <div class="muted">${dateLabel(date)}</div>
+        <div class="muted row gap-s wrap">${dateLabel(date)}${st.kind && html`<span class="day-tag ${cls}">${st.label}</span>`}</div>
       </div>
       <div class="row gap wrap">
         <div class="row gap-s">
           <button class="icon-btn bordered" aria-label="Previous day" onClick=${() => setUI({ date: addDays(date, -1) })}><${Icon} name="left" /></button>
-          <input type="date" class="input date" value=${date} max=${today} onChange=${(e) => e.target.value && setUI({ date: e.target.value })} />
+          <input type="date" class="input date ${cls}" value=${date} max=${today} onChange=${(e) => e.target.value && setUI({ date: e.target.value })} />
           <button class="icon-btn bordered" aria-label="Next day" disabled=${isToday} onClick=${() => setUI({ date: addDays(date, 1) })}><${Icon} name="right" /></button>
         </div>
         ${!isToday && html`<button class="btn" onClick=${() => setUI({ date: today })}>Today</button>`}
@@ -104,16 +111,25 @@ export function JournalView() {
         const dj = d.journals[dt];
         const ok = journalFilled(dj, [...templateSections(d.journal_template, dt), ...Object.keys(dj?.fields || {})]);
         const [y, m, dd] = dt.split("-");
-        return html`<button class="chip ${dt === date ? "active" : ""}" onClick=${() => setUI({ date: dt })}>
-          <span class="dot ${ok ? "green" : dt === today ? "amber" : ""}"></span>${dt === today ? "Today" : `${dd}/${m}`}
+        const ds = dayStatus(d.plan, dt);
+        const dot = ok ? "green" : ds.kind === "no" ? "red" : ds.off ? "gray" : dt === today ? "amber" : "";
+        return html`<button class="chip ${dt === date ? "active" : ""} ${stClass(ds)}" title=${ds.kind ? ds.label + (ds.title ? " — " + ds.title : "") : ""} onClick=${() => setUI({ date: dt })}>
+          <span class="dot ${dot}"></span>${dt === today ? "Today" : `${dd}/${m}`}${ds.kind && ds.kind !== "early" && html`<span class="chip-tag">${ds.kind === "no" ? "No-trade" : ds.kind === "weekend" ? "Off" : "Closed"}</span>`}
         </button>`;
       })}
     </div>
 
-    ${isToday &&
+    ${st.kind
+      ? html`<div class="banner ${st.kind === "no" ? "err" : "info"} day-banner ${cls}">
+          <${Icon} name=${st.kind === "no" ? "alert" : st.kind === "early" ? "alert" : st.kind === "weekend" ? "moon" : "lock"} size=${16} />
+          <span><strong>${st.label}</strong>${st.title ? " — " + st.title : ""}${st.off ? (isToday ? ". No trading today." : ". No trading this day.") : ""}${tradedOff ? " You logged trades on this day." : ""}</span>
+        </div>`
+      : null}
+    ${isToday && !st.off &&
     html`<div class="banner ${filled ? "ok" : "warn"}"><${Icon} name=${filled ? "check" : "alert"} size=${16} />${filled ? "Journal filled for today" : "Journal not filled yet"}</div>`}
+    ${isToday && st.off && filled && html`<div class="banner ok"><${Icon} name="check" size=${16} />Journal filled for today</div>`}
 
-    <div class="journal-grid">
+    <div class="journal-grid ${st.off ? "is-off" : ""}">
       <${Card}
         title="News"
         class="area-news"

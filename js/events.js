@@ -139,6 +139,25 @@ export function eventsByDay(plan, from, to) {
 
 export const isNoTrade = (evs) => !!evs && evs.some((e) => KINDS[e.kind].level === "no");
 
+// Statut d'une journée de trading : off = pas de trading prévu (week-end, marché fermé, jour No-trade)
+// kind : "no" (jour à éviter) | "closed" (marché fermé) | "weekend" | "early" (séance écourtée, jour ouvert) | null
+const clean = (t) => String(t).replace(/^(No-trade|Market closed|Early close)\s*(—\s*)?/i, '').replace(/^\((.*)\)$/, '$1');
+export function dayStatus(plan, date) {
+  const dow = parseDate(date).getDay();
+  const evs = eventsByDay(plan, date, date)[date] || [];
+  const noEv = evs.filter((e) => KINDS[e.kind].level === "no");
+  const closedEv = evs.filter((e) => e.kind === "holiday");
+  const earlyEv = evs.filter((e) => e.kind === "early");
+  const weekend = dow === 0 || dow === 6;
+  let kind = null, label = "", title = "";
+  if (noEv.length) { kind = "no"; label = "No-trade day"; title = noEv.map((e) => clean(e.title)).join(" · "); }
+  else if (weekend) { kind = "weekend"; label = "Weekend"; title = "Markets closed"; }
+  else if (closedEv.length) { kind = "closed"; label = "Market closed"; title = closedEv.map((e) => clean(e.title)).join(" · "); }
+  else if (earlyEv.length) { kind = "early"; label = "Early close"; title = earlyEv.map((e) => clean(e.title)).join(" · "); }
+  if (kind === "no" && weekend) title += " (weekend)";
+  return { kind, off: kind !== null && kind !== "early", label, title, events: evs, weekend };
+}
+
 export const monthRange = (month) => {
   const [y, m] = month.split("-").map(Number);
   return [`${month}-01`, ymd(y, m, new Date(y, m, 0).getDate())];
