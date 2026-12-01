@@ -170,7 +170,8 @@ export function JournalView() {
           : html`<div class="dropzone"><${Icon} name="image" size=${28} /><div>${canEdit ? "Add a screenshot (or paste with Ctrl+V)" : "No image saved for this day"}</div></div>`}
       <//>
 
-      <${Card} title="Daily plan" class="area-plan" actions=${html`<button class="btn small ghost" onClick=${() => setShowTpl(true)}><${Icon} name="edit" size=${14} />Template</button>`}>
+      <div class="area-plan stack">
+      <${Card} title="Daily plan" actions=${html`<button class="btn small ghost" onClick=${() => setShowTpl(true)}><${Icon} name="edit" size=${14} />Template</button>`}>
         ${canEdit
           ? html`<div class="stack">
               ${groups.map((g) =>
@@ -195,6 +196,13 @@ export function JournalView() {
           : html`<div class="muted">${st.off ? "No trading this day — no journal needed. Press Edit if you still want to write something." : "No notes for this day. Press Edit to write one."}</div>`}
       <//>
 
+      <${Card} title="Emotions / personal notes">
+        ${canEdit
+          ? html`<${TextArea} value=${day?.emotions || ""} minRows=${8} placeholder="Empty your head here..." onInput=${setEmotions} />`
+          : html`<div class="readonly">${day?.emotions || html`<span class="muted">No personal notes.</span>`}</div>`}
+      <//>
+      </div>
+
       <div class="area-side stack">
         <${Card} title="My trading rules" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />${d.trading_rules.length ? "Edit" : "Add"}</button>`}>
           ${d.trading_rules.length
@@ -218,11 +226,6 @@ export function JournalView() {
             : html`<div class="muted">No trades logged for this day.</div>`}
         <//>
 
-        <${Card} title="Emotions / personal notes">
-          ${canEdit
-            ? html`<${TextArea} value=${day?.emotions || ""} minRows=${8} placeholder="Empty your head here..." onInput=${setEmotions} />`
-            : html`<div class="readonly">${day?.emotions || html`<span class="muted">No personal notes.</span>`}</div>`}
-        <//>
       </div>
     </div>
 
