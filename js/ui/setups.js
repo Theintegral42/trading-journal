@@ -1,6 +1,6 @@
 import { html, useState } from "../lib/preact-htm.js";
 import { useStore, mutate } from "../store.js";
-import { combineLogs, groupStats } from "../data.js";
+import { combineLogs, groupStats, isRuleTitle } from "../data.js";
 import { money, fmtR, renderMarkdown } from "../util.js";
 import { Icon, Card, Modal, Field, TextArea, confirmDialog, toast } from "./components.js";
 
@@ -8,32 +8,42 @@ function RulesCard() {
   const s = useStore();
   const rules = s.data.trading_rules;
   const [text, setText] = useState("");
-  const add = () => {
+  const add = (title) => {
     const t = text.trim();
     if (!t) return;
-    mutate((dd) => dd.trading_rules.push(t));
+    mutate((dd) => dd.trading_rules.push(title ? "# " + t : t));
     setText("");
   };
-  const edit = (i, v) => mutate((dd) => { const t = v.trim(); if (t) dd.trading_rules[i] = t; else dd.trading_rules.splice(i, 1); });
+  const edit = (i, v) => mutate((dd) => {
+    const t = v.trim();
+    if (!t) dd.trading_rules.splice(i, 1);
+    else dd.trading_rules[i] = isRuleTitle(dd.trading_rules[i]) ? "# " + t : t;
+  });
   const move = (i, dir) => mutate((dd) => { const a = dd.trading_rules, j = i + dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
-  return html`<${Card} title="Trading rules" actions=${html`<span class="muted small-t">${rules.length} rule${rules.length === 1 ? "" : "s"}</span>`}>
+  let n = 0;
+  const nums = rules.map((r) => (isRuleTitle(r) ? (n = 0) : ++n));
+  const count = rules.filter((r) => !isRuleTitle(r)).length;
+  return html`<${Card} title="Trading rules" actions=${html`<span class="muted small-t">${count} rule${count === 1 ? "" : "s"}</span>`}>
     <div class="rules">
-      ${rules.map((r, i) => html`<div class="rule" key=${i + ":" + r}>
-        <span class="rule-n">${i + 1}</span>
-        <input class="input" value=${r} aria-label=${"Rule " + (i + 1)} onChange=${(e) => edit(i, e.target.value)} />
-        <button class="icon-btn" aria-label="Move up" disabled=${i === 0} onClick=${() => move(i, -1)}><${Icon} name="up" size=${16} /></button>
-        <button class="icon-btn" aria-label="Move down" disabled=${i === rules.length - 1} onClick=${() => move(i, 1)}><${Icon} name="down" size=${16} /></button>
-        <button class="icon-btn" aria-label="Delete rule" onClick=${() => edit(i, "")}><${Icon} name="trash" size=${16} /></button>
-      </div>`)}
-      ${!rules.length && html`<div class="muted">No rules yet. Write the rules that protect you (risk per trade, daily loss limit, when to stop…).</div>`}
+      ${rules.map((r, i) => {
+        const title = isRuleTitle(r);
+        return html`<div class="rule ${title ? "title" : ""}" key=${i + ":" + r}>
+          <span class="rule-n">${title ? "" : nums[i]}</span>
+          <input class="input" value=${title ? r.slice(2) : r} aria-label=${title ? "Title " + r.slice(2) : "Rule " + nums[i]} onChange=${(e) => edit(i, e.target.value)} />
+          <button class="icon-btn" aria-label="Move up" disabled=${i === 0} onClick=${() => move(i, -1)}><${Icon} name="up" size=${16} /></button>
+          <button class="icon-btn" aria-label="Move down" disabled=${i === rules.length - 1} onClick=${() => move(i, 1)}><${Icon} name="down" size=${16} /></button>
+          <button class="icon-btn" aria-label="Delete" onClick=${() => edit(i, "")}><${Icon} name="trash" size=${16} /></button>
+        </div>`;
+      })}
+      ${!rules.length && html`<div class="muted">No rules yet. Add a title to group them (e.g. Risk, Entries, Psychology), then write the rules under it.</div>`}
     </div>
-    <div class="row gap" style="margin-top:12px">
-      <input class="input" style="flex:1" placeholder="Add a rule, e.g. Max 2 losses in a day, then I stop" value=${text} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && add()} />
-      <button class="btn primary" disabled=${!text.trim()} onClick=${add}><${Icon} name="plus" size=${16} />Add rule</button>
+    <div class="row gap wrap" style="margin-top:12px">
+      <input class="input" style="flex:1 1 240px" placeholder="Type a rule or a title, then choose below" value=${text} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && add(false)} />
+      <button class="btn primary" disabled=${!text.trim()} onClick=${() => add(false)}><${Icon} name="plus" size=${16} />Add rule</button>
+      <button class="btn" disabled=${!text.trim()} onClick=${() => add(true)}><${Icon} name="plus" size=${16} />Add title</button>
     </div>
   <//>`;
 }
-
 const tone = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 const Label = ({ children }) => html`<div class="field-label blue">${children}</div>`;
 const setupOf = (r) => String(r.Setup || "").trim();

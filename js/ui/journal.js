@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
-import { composeNotes, journalFilled, legacyTemplate, dayOf, normDirection, isOpen } from "../data.js";
+import { composeNotes, journalFilled, legacyTemplate, ruleSections, dayOf, normDirection, isOpen } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
 import { TradeForm, currentLog } from "./tradelog.js";
@@ -198,7 +198,10 @@ export function JournalView() {
       <div class="area-side stack">
         <${Card} title="My trading rules" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />${d.trading_rules.length ? "Edit" : "Add"}</button>`}>
           ${d.trading_rules.length
-            ? html`<ol class="rules-read">${d.trading_rules.map((r) => html`<li>${r}</li>`)}</ol>`
+            ? html`<div class="stack">${ruleSections(d.trading_rules).map((sec) => html`<div>
+                ${sec.title !== null && html`<div class="rules-title">${sec.title}</div>`}
+                <ol class="rules-read">${sec.items.map((r) => html`<li>${r}</li>`)}</ol>
+              </div>`)}</div>`
             : html`<div class="muted">No rules yet. Add them in the Setups page to see them here every day.</div>`}
         <//>
 

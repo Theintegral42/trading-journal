@@ -267,6 +267,17 @@ export function normFields(raw, tpl) {
   }
   return out.length ? out : defaultJournalFields(tpl);
 }
+// Règles de trading : une liste de textes ; une ligne commençant par "# " est un titre de section.
+export const isRuleTitle = (r) => String(r).startsWith("# ");
+export function ruleSections(rules) {
+  const out = [{ title: null, items: [] }];
+  for (const r of rules) {
+    if (isRuleTitle(r)) out.push({ title: String(r).slice(2).trim(), items: [] });
+    else out[out.length - 1].items.push(r);
+  }
+  return out.filter((s) => s.title !== null || s.items.length);
+}
+
 // Ancien format texte (gardé à jour pour rester compatible avec l'app d'origine).
 export const legacyTemplate = (fields) => "Date: {date}\n\n" + fields.filter((f) => f.type === "text" && !HARDCODED_FIELDS.includes(f.name)).map((f) => f.name + ": ").join("\n") + "\n";
 
