@@ -19,6 +19,7 @@ export function emptyData() {
     log_target_cur: {}, // devise dans laquelle chaque cible a été saisie
     log_kind: {}, // "live" | "backtest" par log (non défini : deviné d'après le nom)
     setup_options: ["Open", "Macro", "Sb"],
+    setup_notes: {}, // playbook : { [setup]: { conditions, notes } }
     risk_options: [0.25, 0.5, 0.75, 1],
     rr_options: [2, 3, 4, 5],
     log_linked: {},
@@ -100,6 +101,7 @@ export function normalize(raw) {
   // anciennes cibles sans devise : elles ont été saisies telles qu'affichées -> on les fige dans la devise d'affichage actuelle
   for (const k of Object.keys(d.log_targets)) if (!d.log_target_cur[k]) d.log_target_cur[k] = d.settings.inv_currency === "CAD" ? "CAD" : "USD";
   if (raw.setup_options?.length) d.setup_options = raw.setup_options;
+  d.setup_notes = raw.setup_notes && typeof raw.setup_notes === "object" && !Array.isArray(raw.setup_notes) ? raw.setup_notes : {};
   if (raw.risk_options?.length) d.risk_options = raw.risk_options.map(Number);
   if (raw.rr_options?.length) d.rr_options = raw.rr_options.map(Number);
   d.log_linked = raw.log_linked || {};
@@ -195,6 +197,7 @@ export function serialize(data) {
     log_target_cur: data.log_target_cur,
     log_kind: data.log_kind,
     setup_options: data.setup_options,
+    setup_notes: data.setup_notes,
     risk_options: data.risk_options,
     rr_options: data.rr_options,
     log_linked: data.log_linked,

@@ -7,6 +7,7 @@ import { DashboardView } from "./ui/dashboard.js";
 import { JournalView } from "./ui/journal.js";
 import { TradeLogView } from "./ui/tradelog.js";
 import { NotesView } from "./ui/notes.js";
+import { SetupsView } from "./ui/setups.js";
 import { InvestmentView } from "./ui/investment.js";
 import { startAutoRefresh } from "./quotes.js";
 import { PlanView } from "./ui/plan.js";
@@ -18,6 +19,7 @@ const PAGES = [
   { id: "dashboard", label: "Dashboard", icon: "dashboard", view: DashboardView },
   { id: "journal", label: "Journal", icon: "journal", view: JournalView },
   { id: "trades", label: "Trade Log", icon: "list", view: TradeLogView },
+  { id: "setups", label: "Setups", icon: "book", view: SetupsView },
   { id: "plan", label: "Plan", icon: "target", view: PlanView },
   { id: "notes", label: "Notes", icon: "notes", view: NotesView },
   { id: "invest", label: "Investment", icon: "briefcase", view: InvestmentView },
@@ -124,7 +126,7 @@ function App() {
     </main>
 
     <nav class="tabbar">
-      ${PAGES.map((p) => html`<button class="tab ${page === p.id ? "active" : ""}" aria-label=${p.label} onClick=${() => go(p.id)}><${Icon} name=${p.icon} size=${22} /><span>${p.label.replace("Trade Log", "Trades").replace("Investment", "Invest")}</span></button>`)}
+      ${PAGES.map((p) => html`<button class="tab ${page === p.id ? "active" : ""}" aria-label=${p.label} onClick=${() => go(p.id)}><${Icon} name=${p.icon} size=${22} /><span>${p.label.replace("Dashboard", "Home").replace("Trade Log", "Trades").replace("Investment", "Invest")}</span></button>`)}
     </nav>
     <${ConflictModal} />
     <${DialogHost} />
