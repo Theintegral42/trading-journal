@@ -196,6 +196,12 @@ export function JournalView() {
       <//>
 
       <div class="area-side stack">
+        <${Card} title="My trading rules" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />${d.trading_rules.length ? "Edit" : "Add"}</button>`}>
+          ${d.trading_rules.length
+            ? html`<ol class="rules-read">${d.trading_rules.map((r) => html`<li>${r}</li>`)}</ol>`
+            : html`<div class="muted">No rules yet. Add them in the Setups page to see them here every day.</div>`}
+        <//>
+
         <${Card}
           title="Trades this day"
           actions=${html`${dayTrades.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
