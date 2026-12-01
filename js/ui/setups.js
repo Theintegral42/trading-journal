@@ -4,6 +4,36 @@ import { combineLogs, groupStats } from "../data.js";
 import { money, fmtR, renderMarkdown } from "../util.js";
 import { Icon, Card, Modal, Field, TextArea, confirmDialog, toast } from "./components.js";
 
+function RulesCard() {
+  const s = useStore();
+  const rules = s.data.trading_rules;
+  const [text, setText] = useState("");
+  const add = () => {
+    const t = text.trim();
+    if (!t) return;
+    mutate((dd) => dd.trading_rules.push(t));
+    setText("");
+  };
+  const edit = (i, v) => mutate((dd) => { const t = v.trim(); if (t) dd.trading_rules[i] = t; else dd.trading_rules.splice(i, 1); });
+  const move = (i, dir) => mutate((dd) => { const a = dd.trading_rules, j = i + dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
+  return html`<${Card} title="Trading rules" actions=${html`<span class="muted small-t">${rules.length} rule${rules.length === 1 ? "" : "s"}</span>`}>
+    <div class="rules">
+      ${rules.map((r, i) => html`<div class="rule" key=${i + ":" + r}>
+        <span class="rule-n">${i + 1}</span>
+        <input class="input" value=${r} aria-label=${"Rule " + (i + 1)} onChange=${(e) => edit(i, e.target.value)} />
+        <button class="icon-btn" aria-label="Move up" disabled=${i === 0} onClick=${() => move(i, -1)}><${Icon} name="up" size=${16} /></button>
+        <button class="icon-btn" aria-label="Move down" disabled=${i === rules.length - 1} onClick=${() => move(i, 1)}><${Icon} name="down" size=${16} /></button>
+        <button class="icon-btn" aria-label="Delete rule" onClick=${() => edit(i, "")}><${Icon} name="trash" size=${16} /></button>
+      </div>`)}
+      ${!rules.length && html`<div class="muted">No rules yet. Write the rules that protect you (risk per trade, daily loss limit, when to stop…).</div>`}
+    </div>
+    <div class="row gap" style="margin-top:12px">
+      <input class="input" style="flex:1" placeholder="Add a rule, e.g. Max 2 losses in a day, then I stop" value=${text} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && add()} />
+      <button class="btn primary" disabled=${!text.trim()} onClick=${add}><${Icon} name="plus" size=${16} />Add rule</button>
+    </div>
+  <//>`;
+}
+
 const tone = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 const Label = ({ children }) => html`<div class="field-label blue">${children}</div>`;
 const setupOf = (r) => String(r.Setup || "").trim();
@@ -32,9 +62,10 @@ export function SetupsView() {
 
   return html`<div class="page">
     <div class="page-head">
-      <div><h1>Setups</h1><div class="muted">Your playbook: what must be true before you take each setup</div></div>
+      <div><h1>Setups</h1><div class="muted">Your trading rules and the conditions of each setup</div></div>
       <div class="row gap wrap"><button class="btn primary" onClick=${() => setModal({ mode: "new" })}><${Icon} name="plus" size=${16} />New setup</button></div>
     </div>
+    <div class="setup-rules"><${RulesCard} /></div>
     <div class="setup-grid">
       ${names.map((name) => {
         const pb = d.setup_notes[name] || {};
