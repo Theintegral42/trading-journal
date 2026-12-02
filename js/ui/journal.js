@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
-import { composeNotes, journalFilled, legacyTemplate, ruleSections, JOURNAL_WIDGETS, JOURNAL_ZONES, defaultJournalLayout, dayOf, normDirection, isOpen } from "../data.js";
+import { composeNotes, journalFilled, legacyTemplate, ruleSections, JOURNAL_WIDGETS, defaultJournalWidgets, dayOf, normDirection, isOpen } from "../data.js";
 import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR, renderMarkdown } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
 import { TradeForm, currentLog } from "./tradelog.js";
@@ -114,36 +114,59 @@ export function JournalView() {
   const Label = ({ children }) => html`<div class="field-label blue">${children}</div>`;
 
   // ---------- widgets (chaque encadré peut être ajouté, déplacé ou retiré) ----------
-  const layout = d.journal_layout;
-  const ZLABEL = { top: "Full width", left: "Left column", right: "Right column" };
+  const widgets = d.journal_widgets;
   const WTITLE = { news: "News", plan: "Daily plan", emotions: "Emotions / personal notes", rules: "My trading rules", setups: "Setups", trades: "Trades this day" };
-  const WHOME = { news: "top", plan: "left", emotions: "left", rules: "right", setups: "right", trades: "right" };
+  const WDEFAULT = { news: { w: 12 }, plan: { w: 7 }, emotions: { w: 12 }, rules: { w: 5 }, setups: { w: 7 }, trades: { w: 5 } };
+  const WIDTHS = [[3, "1/4"], [4, "1/3"], [5, "5/12"], [6, "1/2"], [7, "7/12"], [8, "2/3"], [9, "3/4"], [10, "5/6"], [11, "11/12"], [12, "Full width"]];
+  const HEIGHTS = [[0, "Auto"], [220, "Small"], [360, "Medium"], [520, "Large"], [720, "Extra large"]];
   const [custom, setCustom] = useState(false);
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
+  const [live, setLive] = useState(null); // taille en cours de redimensionnement
   const [setupSel, setSetupSel] = useState("");
-  const zoneOf = (id) => JOURNAL_ZONES.find((z) => layout[z].includes(id));
-  const hidden = JOURNAL_WIDGETS.filter((id) => !zoneOf(id));
-  const place = (id, zone, beforeId = null) =>
+  const hidden = JOURNAL_WIDGETS.filter((id) => !widgets.some((x) => x.id === id));
+  const place = (id, beforeId = null) =>
     mutate((dd) => {
-      const L = dd.journal_layout;
-      for (const z of JOURNAL_ZONES) L[z] = L[z].filter((x) => x !== id);
-      const i = beforeId ? L[zone].indexOf(beforeId) : -1;
-      if (i < 0) L[zone].push(id);
-      else L[zone].splice(i, 0, id);
+      const L = dd.journal_widgets;
+      const i0 = L.findIndex((x) => x.id === id);
+      const item = i0 >= 0 ? L.splice(i0, 1)[0] : { id, ...WDEFAULT[id], h: null };
+      const i = beforeId ? L.findIndex((x) => x.id === beforeId) : -1;
+      if (i < 0) L.push(item);
+      else L.splice(i, 0, item);
     });
   const nudge = (id, dir) =>
     mutate((dd) => {
-      for (const z of JOURNAL_ZONES) {
-        const a = dd.journal_layout[z], i = a.indexOf(id);
-        if (i < 0) continue;
-        const j = i + dir;
-        if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]];
-        return;
-      }
+      const L = dd.journal_widgets;
+      const i = L.findIndex((x) => x.id === id), j = i + dir;
+      if (i >= 0 && j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]];
     });
-  const removeWidget = (id) => mutate((dd) => { for (const z of JOURNAL_ZONES) dd.journal_layout[z] = dd.journal_layout[z].filter((x) => x !== id); });
-  const resetLayout = () => mutate((dd) => (dd.journal_layout = defaultJournalLayout()));
+  const sizeOf = (id, patch) => mutate((dd) => { const x = dd.journal_widgets.find((y) => y.id === id); if (x) Object.assign(x, patch); });
+  const removeWidget = (id) => mutate((dd) => (dd.journal_widgets = dd.journal_widgets.filter((x) => x.id !== id)));
+  const resetLayout = () => mutate((dd) => (dd.journal_widgets = defaultJournalWidgets()));
+  // redimensionner à la souris / au doigt : la largeur s'aligne sur les 12 colonnes, la hauteur est libre
+  const startResize = (e, wd) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget.closest(".wg");
+    const colW = (el.parentElement.clientWidth + 16) / 12;
+    const sw = el.getBoundingClientRect().width, sh = el.querySelector(".wg-body").getBoundingClientRect().height;
+    const sx = e.clientX, sy = e.clientY;
+    let cur = { id: wd.id, w: wd.w, h: wd.h };
+    const move = (ev) => {
+      const w = Math.max(3, Math.min(12, Math.round((sw + ev.clientX - sx + 16) / colW)));
+      const h = Math.abs(ev.clientY - sy) > 6 ? Math.max(120, Math.round(sh + ev.clientY - sy)) : wd.h;
+      cur = { id: wd.id, w, h };
+      setLive(cur);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setLive(null);
+      sizeOf(cur.id, { w: cur.w, h: cur.h });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
 
   // setups : le setup tradé ce jour-là est affiché en premier
   const setupNames = [...new Set([...d.setup_options, ...Object.keys(d.setup_notes || {})])];
@@ -229,25 +252,26 @@ export function JournalView() {
     <//>`,
   };
 
-  const Zone = (z) => html`<div class="jz jz-${z} ${custom ? "cust" : ""} ${over === "zone:" + z ? "over" : ""} ${!custom && !layout[z].length ? "none" : ""}"
-    onDragOver=${(e) => { if (drag) { e.preventDefault(); setOver("zone:" + z); } }}
-    onDrop=${(e) => { e.preventDefault(); if (drag) place(drag, z, null); setDrag(null); setOver(null); }}>
-    ${layout[z].map((id) => html`<div class="wg ${custom ? "cust" : ""} ${over === id ? "before" : ""} ${drag === id ? "dragging" : ""}" key=${id}
+  const items = widgets.map((wd) => {
+    const id = wd.id;
+    const eff = live && live.id === id ? live : wd;
+    const hOpts = HEIGHTS.some(([v]) => v === (eff.h || 0)) ? HEIGHTS : [...HEIGHTS, [eff.h, eff.h + " px"]];
+    return html`<div class="wg ${custom ? "cust" : ""} ${over === id ? "before" : ""} ${drag === id ? "dragging" : ""}" key=${id} style=${"grid-column: span " + eff.w}
       onDragOver=${(e) => { if (drag && drag !== id) { e.preventDefault(); e.stopPropagation(); setOver(id); } }}
-      onDrop=${(e) => { e.preventDefault(); e.stopPropagation(); if (drag && drag !== id) place(drag, z, id); setDrag(null); setOver(null); }}>
+      onDrop=${(e) => { e.preventDefault(); e.stopPropagation(); if (drag && drag !== id) place(drag, id); setDrag(null); setOver(null); }}>
       ${custom && html`<div class="wg-bar">
         <span class="wg-grip" draggable="true" title="Drag to move" onDragStart=${(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; const w = e.target.closest(".wg"); if (w) e.dataTransfer.setDragImage(w, 20, 20); setDrag(id); }} onDragEnd=${() => { setDrag(null); setOver(null); }}><${Icon} name="grip" size=${16} /></span>
         <strong>${WTITLE[id]}</strong>
-        <select class="input mini" aria-label="Column" value=${z} onChange=${(e) => place(id, e.target.value, null)}>${JOURNAL_ZONES.map((zz) => html`<option value=${zz} selected=${zz === z}>${ZLABEL[zz]}</option>`)}</select>
-        <button class="icon-btn" aria-label="Move up" onClick=${() => nudge(id, -1)}><${Icon} name="up" size=${16} /></button>
-        <button class="icon-btn" aria-label="Move down" onClick=${() => nudge(id, 1)}><${Icon} name="down" size=${16} /></button>
-        <button class="icon-btn" aria-label="Remove widget" onClick=${() => removeWidget(id)}><${Icon} name="x" size=${16} /></button>
+        <select class="input mini" aria-label="Width" title="Width" value=${eff.w} onChange=${(e) => sizeOf(id, { w: Number(e.target.value) })}>${WIDTHS.map(([v, l]) => html`<option value=${v} selected=${v === eff.w}>${l}</option>`)}</select>
+        <select class="input mini" aria-label="Height" title="Height" value=${eff.h || 0} onChange=${(e) => sizeOf(id, { h: Number(e.target.value) || null })}>${hOpts.map(([v, l]) => html`<option value=${v} selected=${v === (eff.h || 0)}>${l}</option>`)}</select>
+        <button class="icon-btn" aria-label="Move earlier" title="Move earlier" onClick=${() => nudge(id, -1)}><${Icon} name="left" size=${16} /></button>
+        <button class="icon-btn" aria-label="Move later" title="Move later" onClick=${() => nudge(id, 1)}><${Icon} name="right" size=${16} /></button>
+        <button class="icon-btn" aria-label="Remove widget" title="Remove" onClick=${() => removeWidget(id)}><${Icon} name="x" size=${16} /></button>
       </div>`}
-      <div class="wg-body">${W[id]()}</div>
-    </div>`)}
-    ${custom && !layout[z].length && html`<div class="jz-empty">Drop a widget here</div>`}
-  </div>`;
-  const solo = !custom && (!layout.left.length || !layout.right.length);
+      <div class="wg-body" style=${eff.h ? "height:" + eff.h + "px" : ""}>${W[id]()}</div>
+      ${custom && html`<span class="wg-resize" title="Drag to resize" onPointerDown=${(e) => startResize(e, wd)}></span>`}
+    </div>`;
+  });
   return html`<div class="page">
     <div class="page-head">
       <div>
@@ -294,15 +318,18 @@ export function JournalView() {
 
     <div class="cust-bar">
       ${custom
-        ? html`<span class="muted small-t">Drag the handles, or use the arrows and the column menu.${hidden.length ? " Add a widget back:" : " All widgets are shown."}</span>
-            ${hidden.map((id) => html`<button class="chip" onClick=${() => place(id, WHOME[id], null)}><${Icon} name="plus" size=${13} />${WTITLE[id]}</button>`)}
+        ? html`<span class="muted small-t">Drag the handle to move, the corner to resize, or use the menus and arrows.${hidden.length ? " Add a widget back:" : " All widgets are shown."}</span>
+            ${hidden.map((id) => html`<button class="chip" onClick=${() => place(id)}><${Icon} name="plus" size=${13} />${WTITLE[id]}</button>`)}
             <button class="btn small ghost" onClick=${resetLayout}>Reset layout</button>
             <button class="btn small primary" onClick=${() => setCustom(false)}><${Icon} name="check" size=${14} />Done</button>`
         : html`<button class="btn small ghost" onClick=${() => setCustom(true)}><${Icon} name="settings" size=${14} />Customize layout</button>`}
     </div>
 
-    <div class="journal-grid ${st.off && !dayTrades.length && !custom ? "is-off" : ""} ${solo ? "solo" : ""}">
-      ${Zone("top")}${Zone("left")}${Zone("right")}
+    <div class="journal-grid ${st.off && !dayTrades.length && !custom ? "is-off" : ""} ${custom ? "cust" : ""}"
+      onDragOver=${(e) => { if (drag) e.preventDefault(); }}
+      onDrop=${(e) => { e.preventDefault(); if (drag) place(drag, null); setDrag(null); setOver(null); }}>
+      ${items}
+      ${!widgets.length && html`<div class="jz-empty">${custom ? "No widgets. Add one from the bar above." : "All widgets are hidden. Use Customize layout to add some."}</div>`}
     </div>
     ${viewImg && html`<${Modal} title="News" wide=${true} onClose=${() => setViewImg(false)}><img class="full-img" src=${imgSrc(img)} alt="News" /><//>`}
     ${showTpl && html`<${TemplateEditor} onClose=${() => setShowTpl(false)} />`}

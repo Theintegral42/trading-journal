@@ -13,7 +13,7 @@ export function emptyData() {
     journals: {},
     weekly_news: {},
     journal_template: DEFAULT_TEMPLATE,
-    journal_layout: defaultJournalLayout(), // widgets du Journal : { top, left, right } (listes d'identifiants)
+    journal_widgets: defaultJournalWidgets(), // widgets du Journal : ordre, largeur, hauteur
     journal_fields: defaultJournalFields(), // sections du journal : { name, type: "text" | "choice", options? }
     trading_notes: { General: "" },
     log_targets: {},
@@ -96,7 +96,7 @@ export function normalize(raw) {
   d.weekly_news = raw.weekly_news || {};
   d.journal_template = raw.journal_template || DEFAULT_TEMPLATE;
   d.journal_fields = normFields(raw.journal_fields, d.journal_template);
-  d.journal_layout = normLayout(raw.journal_layout);
+  d.journal_widgets = normWidgets(raw.journal_widgets, raw.journal_layout);
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
@@ -196,7 +196,7 @@ export function serialize(data) {
     weekly_news: data.weekly_news,
     journal_template: data.journal_template,
     journal_fields: data.journal_fields,
-    journal_layout: data.journal_layout,
+    journal_widgets: data.journal_widgets,
     trading_notes: data.trading_notes,
     log_targets: data.log_targets,
     log_target_cur: data.log_target_cur,
@@ -246,22 +246,36 @@ export function journalFilled(day, sections) {
   return sections.some((s) => String(f[s] || "").trim());
 }
 
-// Widgets de la page Journal : chaque encadré se place dans "top" (pleine largeur), "left" ou "right", ou est masqué.
+// Widgets de la page Journal : liste ordonnée { id, w (largeur en colonnes sur 12), h (hauteur en px, null = auto) }. Un widget absent de la liste est masqué.
 export const JOURNAL_WIDGETS = ["news", "plan", "emotions", "rules", "setups", "trades"];
-export const JOURNAL_ZONES = ["top", "left", "right"];
-export const defaultJournalLayout = () => ({ top: ["news"], left: ["plan", "emotions"], right: ["rules", "setups", "trades"] });
-export function normLayout(raw) {
-  if (!raw || typeof raw !== "object") return defaultJournalLayout();
-  const seen = new Set();
-  const out = { top: [], left: [], right: [] };
-  for (const z of JOURNAL_ZONES) {
-    for (const id of Array.isArray(raw[z]) ? raw[z] : []) {
-      if (JOURNAL_WIDGETS.includes(id) && !seen.has(id)) { seen.add(id); out[z].push(id); }
+export const defaultJournalWidgets = () => [
+  { id: "news", w: 12, h: null }, { id: "plan", w: 7, h: null }, { id: "trades", w: 5, h: null },
+  { id: "setups", w: 7, h: null }, { id: "rules", w: 5, h: null }, { id: "emotions", w: 12, h: null },
+];
+export function normWidgets(raw, oldLayout) {
+  let list = Array.isArray(raw) ? raw : null;
+  if (!list && oldLayout && typeof oldLayout === "object") {
+    // ancienne disposition en colonnes (top / left / right)
+    const z = (k) => (Array.isArray(oldLayout[k]) ? oldLayout[k] : []);
+    const L = z("left"), R = z("right");
+    list = z("top").map((id) => ({ id, w: 12 }));
+    for (let i = 0; i < Math.max(L.length, R.length); i++) {
+      const pair = L[i] && R[i]; // gauche + droite côte à côte, sinon pleine largeur
+      if (L[i]) list.push({ id: L[i], w: pair ? 7 : 12 });
+      if (R[i]) list.push({ id: R[i], w: pair ? 5 : 12 });
     }
+  }
+  if (!list) return defaultJournalWidgets();
+  const seen = new Set();
+  const out = [];
+  for (const x of list) {
+    const id = x?.id;
+    if (!JOURNAL_WIDGETS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, w: Math.max(3, Math.min(12, Math.round(Number(x.w)) || 6)), h: Number(x.h) >= 100 ? Math.round(Number(x.h)) : null });
   }
   return out;
 }
-
 // Sections du journal : texte libre ou choix de réponses. Par défaut : l'ancien modèle texte + les 3 choix + Observation.
 const DEFAULT_CHOICES = [["Scenario played", ["Yes", "No"]], ["Plan followed", ["Yes", "No"]], ["Result", ["Win", "Lose"]]];
 export function defaultJournalFields(tpl = DEFAULT_TEMPLATE) {
