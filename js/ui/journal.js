@@ -1,7 +1,7 @@
 import { html, useState, useEffect } from "../lib/preact-htm.js";
 import { store, useStore, mutate, setUI } from "../store.js";
-import { composeNotes, journalFilled, legacyTemplate, ruleSections, dayOf, normDirection, isOpen } from "../data.js";
-import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR } from "../util.js";
+import { composeNotes, journalFilled, legacyTemplate, ruleSections, JOURNAL_WIDGETS, JOURNAL_ZONES, defaultJournalLayout, dayOf, normDirection, isOpen } from "../data.js";
+import { todayStr, addDays, parseDate, weekKey, imgSrc, imageToB64, money, fmtR, renderMarkdown } from "../util.js";
 import { Icon, Card, Modal, Segmented, TextArea, Empty, toast, confirmDialog } from "./components.js";
 import { TradeForm, currentLog } from "./tradelog.js";
 import { dayStatus } from "../events.js";
@@ -113,6 +113,141 @@ export function JournalView() {
 
   const Label = ({ children }) => html`<div class="field-label blue">${children}</div>`;
 
+  // ---------- widgets (chaque encadré peut être ajouté, déplacé ou retiré) ----------
+  const layout = d.journal_layout;
+  const ZLABEL = { top: "Full width", left: "Left column", right: "Right column" };
+  const WTITLE = { news: "News", plan: "Daily plan", emotions: "Emotions / personal notes", rules: "My trading rules", setups: "Setups", trades: "Trades this day" };
+  const WHOME = { news: "top", plan: "left", emotions: "left", rules: "right", setups: "right", trades: "right" };
+  const [custom, setCustom] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
+  const [setupSel, setSetupSel] = useState("");
+  const zoneOf = (id) => JOURNAL_ZONES.find((z) => layout[z].includes(id));
+  const hidden = JOURNAL_WIDGETS.filter((id) => !zoneOf(id));
+  const place = (id, zone, beforeId = null) =>
+    mutate((dd) => {
+      const L = dd.journal_layout;
+      for (const z of JOURNAL_ZONES) L[z] = L[z].filter((x) => x !== id);
+      const i = beforeId ? L[zone].indexOf(beforeId) : -1;
+      if (i < 0) L[zone].push(id);
+      else L[zone].splice(i, 0, id);
+    });
+  const nudge = (id, dir) =>
+    mutate((dd) => {
+      for (const z of JOURNAL_ZONES) {
+        const a = dd.journal_layout[z], i = a.indexOf(id);
+        if (i < 0) continue;
+        const j = i + dir;
+        if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]];
+        return;
+      }
+    });
+  const removeWidget = (id) => mutate((dd) => { for (const z of JOURNAL_ZONES) dd.journal_layout[z] = dd.journal_layout[z].filter((x) => x !== id); });
+  const resetLayout = () => mutate((dd) => (dd.journal_layout = defaultJournalLayout()));
+
+  // setups : le setup tradé ce jour-là est affiché en premier
+  const setupNames = [...new Set([...d.setup_options, ...Object.keys(d.setup_notes || {})])];
+  const tradedSetups = [...new Set(dayTrades.map((t) => t.Setup).filter(Boolean))];
+  const curSetup = setupNames.includes(setupSel) ? setupSel : tradedSetups.find((n) => setupNames.includes(n)) || setupNames[0] || "";
+  const spb = (d.setup_notes || {})[curSetup] || {};
+
+  const W = {
+    news: () => html`<${Card}
+      title="News"
+      actions=${canEdit &&
+      html`<label class="btn small"><${Icon} name="upload" size=${14} />${img ? "Replace" : "Add image"}<input type="file" accept="image/*" hidden onChange=${(e) => e.target.files[0] && addImage(e.target.files[0])} /></label>
+        ${img && html`<button class="btn small danger-ghost" onClick=${() => mutate((dd) => delete dd.journals[date].news_image)}><${Icon} name="trash" size=${14} /></button>`}`}
+    >
+      ${img
+        ? html`<img class="news-img" src=${imgSrc(img)} alt="News" onClick=${() => setViewImg(true)} />`
+        : html`<div class="dropzone"><${Icon} name="image" size=${28} /><div>${canEdit ? "Add a screenshot (or paste with Ctrl+V)" : "No image saved for this day"}</div></div>`}
+    <//>`,
+
+    plan: () => html`<${Card} title="Daily plan" actions=${html`<button class="btn small ghost" onClick=${() => setShowTpl(true)}><${Icon} name="edit" size=${14} />Template</button>`}>
+      ${canEdit
+        ? html`<div class="stack">
+            ${groups.map((g) =>
+              g.choice
+                ? html`<div class="choices">${g.items.map((f) => html`<div><${Label}>${f.name}<//><${Segmented} value=${saved[f.name] || ""} options=${["", ...f.options].map((o) => ({ value: o, label: o || "—" }))} onChange=${(v) => setField(f.name, v)} /></div>`)}</div>`
+                : html`<div><${Label}>${g.items[0].name}<//><${TextArea} value=${saved[g.items[0].name] || ""} minRows=${2} onInput=${(v) => setField(g.items[0].name, v)} /></div>`
+            )}
+          </div>`
+        : hasFields
+        ? html`<div class="stack">
+            ${allSections
+              .filter((sec) => String(saved[sec] || "").trim())
+              .map(
+                (sec) => html`<div><${Label}>${sec}<//>${typeOf[sec] === "choice"
+                  ? html`<span class="pill ${String(saved[sec]).toLowerCase()}">${saved[sec]}</span>`
+                  : html`<div class="readonly">${saved[sec]}</div>`}</div>`
+              )}
+            ${!allSections.some((sec) => String(saved[sec] || "").trim()) && html`<div class="muted">${st.off ? "No journal needed for this day." : "Nothing written for this day."}</div>`}
+          </div>`
+        : day?.notes
+        ? html`<div class="readonly">${day.notes.split("\n").map((l) => (l.trim().endsWith(":") && l.trim().length < 40 ? html`<div class="blue strong">${l}</div>` : html`<div>${l || html`<br />`}</div>`))}</div>`
+        : html`<div class="muted">${st.off ? "No trading this day — no journal needed. Press Edit if you still want to write something." : "No notes for this day. Press Edit to write one."}</div>`}
+    <//>`,
+
+    emotions: () => html`<${Card} title="Emotions / personal notes">
+      ${canEdit
+        ? html`<${TextArea} value=${day?.emotions || ""} minRows=${8} placeholder="Empty your head here..." onInput=${setEmotions} />`
+        : html`<div class="readonly">${day?.emotions || html`<span class="muted">No personal notes.</span>`}</div>`}
+    <//>`,
+
+    rules: () => html`<${Card} title="My trading rules" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />${d.trading_rules.length ? "Edit" : "Add"}</button>`}>
+      ${d.trading_rules.length
+        ? html`<div class="stack">${ruleSections(d.trading_rules).map((sec) => html`<div>
+            ${sec.title !== null && html`<div class="rules-title">${sec.title}</div>`}
+            <ol class="rules-read">${sec.items.map((r) => html`<li>${r}</li>`)}</ol>
+          </div>`)}</div>`
+        : html`<div class="muted">No rules yet. Add them in the Setups page to see them here every day.</div>`}
+    <//>`,
+
+    setups: () => html`<${Card} title="Setups" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />Edit</button>`}>
+      ${setupNames.length
+        ? html`<div class="stack">
+            <div class="chips tight">${setupNames.map((n) => html`<button class="chip ${n === curSetup ? "active" : ""}" onClick=${() => setSetupSel(n)}>${tradedSetups.includes(n) && html`<span class="dot green"></span>`}${n}</button>`)}</div>
+            ${(spb.conditions || "").trim()
+              ? html`<div class="cond-box"><div class="cond-head"><${Icon} name="check" size=${15} />${curSetup} · Conditions</div><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(spb.conditions) }}></div></div>`
+              : html`<div class="cond-box blank"><div class="cond-head"><${Icon} name="check" size=${15} />${curSetup} · Conditions</div><div class="muted">No conditions written yet. <button class="link" onClick=${() => (location.hash = "#/setups")}>Add them</button></div></div>`}
+            ${(spb.notes || "").trim() && html`<div class="notes-box"><${Label}>Notes<//><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(spb.notes) }}></div></div>`}
+          </div>`
+        : html`<div class="muted">No setups yet. Add them in the Setups page.</div>`}
+    <//>`,
+
+    trades: () => html`<${Card}
+      title="Trades this day"
+      actions=${html`${dayTrades.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
+    >
+      ${dayTrades.length
+        ? html`<div class="mini-trades">${dayTrades.map(
+            (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t.Note ? " · " + t.Note : ""}</div></div>
+              <div class="row gap-s"><div class="right">${isOpen(t) ? html`<span class="pill open">Open</span>` : html`<div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div>`}</div>
+              <div class="mini-actions"><button class="icon-btn" aria-label="Edit trade" onClick=${() => setTform({ log: t.log, index: t._i, row: d.trade_logs[t.log][t._i] })}><${Icon} name="edit" size=${15} /></button><button class="icon-btn" aria-label="Delete trade" onClick=${() => delTrade(t)}><${Icon} name="trash" size=${15} /></button></div></div></div>`
+          )}</div>`
+        : html`<div class="muted">No trades logged for this day.</div>`}
+    <//>`,
+  };
+
+  const Zone = (z) => html`<div class="jz jz-${z} ${custom ? "cust" : ""} ${over === "zone:" + z ? "over" : ""} ${!custom && !layout[z].length ? "none" : ""}"
+    onDragOver=${(e) => { if (drag) { e.preventDefault(); setOver("zone:" + z); } }}
+    onDrop=${(e) => { e.preventDefault(); if (drag) place(drag, z, null); setDrag(null); setOver(null); }}>
+    ${layout[z].map((id) => html`<div class="wg ${custom ? "cust" : ""} ${over === id ? "before" : ""} ${drag === id ? "dragging" : ""}" key=${id}
+      onDragOver=${(e) => { if (drag && drag !== id) { e.preventDefault(); e.stopPropagation(); setOver(id); } }}
+      onDrop=${(e) => { e.preventDefault(); e.stopPropagation(); if (drag && drag !== id) place(drag, z, id); setDrag(null); setOver(null); }}>
+      ${custom && html`<div class="wg-bar">
+        <span class="wg-grip" draggable="true" title="Drag to move" onDragStart=${(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; const w = e.target.closest(".wg"); if (w) e.dataTransfer.setDragImage(w, 20, 20); setDrag(id); }} onDragEnd=${() => { setDrag(null); setOver(null); }}><${Icon} name="grip" size=${16} /></span>
+        <strong>${WTITLE[id]}</strong>
+        <select class="input mini" aria-label="Column" value=${z} onChange=${(e) => place(id, e.target.value, null)}>${JOURNAL_ZONES.map((zz) => html`<option value=${zz} selected=${zz === z}>${ZLABEL[zz]}</option>`)}</select>
+        <button class="icon-btn" aria-label="Move up" onClick=${() => nudge(id, -1)}><${Icon} name="up" size=${16} /></button>
+        <button class="icon-btn" aria-label="Move down" onClick=${() => nudge(id, 1)}><${Icon} name="down" size=${16} /></button>
+        <button class="icon-btn" aria-label="Remove widget" onClick=${() => removeWidget(id)}><${Icon} name="x" size=${16} /></button>
+      </div>`}
+      <div class="wg-body">${W[id]()}</div>
+    </div>`)}
+    ${custom && !layout[z].length && html`<div class="jz-empty">Drop a widget here</div>`}
+  </div>`;
+  const solo = !custom && (!layout.left.length || !layout.right.length);
   return html`<div class="page">
     <div class="page-head">
       <div>
@@ -157,78 +292,18 @@ export function JournalView() {
       </div>
     </div>
 
-    <div class="journal-grid ${st.off && !dayTrades.length ? "is-off" : ""}">
-      <${Card}
-        title="News"
-        class="area-news"
-        actions=${canEdit &&
-        html`<label class="btn small"><${Icon} name="upload" size=${14} />${img ? "Replace" : "Add image"}<input type="file" accept="image/*" hidden onChange=${(e) => e.target.files[0] && addImage(e.target.files[0])} /></label>
-          ${img && html`<button class="btn small danger-ghost" onClick=${() => mutate((dd) => delete dd.journals[date].news_image)}><${Icon} name="trash" size=${14} /></button>`}`}
-      >
-        ${img
-          ? html`<img class="news-img" src=${imgSrc(img)} alt="News" onClick=${() => setViewImg(true)} />`
-          : html`<div class="dropzone"><${Icon} name="image" size=${28} /><div>${canEdit ? "Add a screenshot (or paste with Ctrl+V)" : "No image saved for this day"}</div></div>`}
-      <//>
-
-      <div class="area-plan stack">
-      <${Card} title="Daily plan" actions=${html`<button class="btn small ghost" onClick=${() => setShowTpl(true)}><${Icon} name="edit" size=${14} />Template</button>`}>
-        ${canEdit
-          ? html`<div class="stack">
-              ${groups.map((g) =>
-                g.choice
-                  ? html`<div class="choices">${g.items.map((f) => html`<div><${Label}>${f.name}<//><${Segmented} value=${saved[f.name] || ""} options=${["", ...f.options].map((o) => ({ value: o, label: o || "—" }))} onChange=${(v) => setField(f.name, v)} /></div>`)}</div>`
-                  : html`<div><${Label}>${g.items[0].name}<//><${TextArea} value=${saved[g.items[0].name] || ""} minRows=${2} onInput=${(v) => setField(g.items[0].name, v)} /></div>`
-              )}
-            </div>`
-          : hasFields
-          ? html`<div class="stack">
-              ${allSections
-                .filter((sec) => String(saved[sec] || "").trim())
-                .map(
-                  (sec) => html`<div><${Label}>${sec}<//>${typeOf[sec] === "choice"
-                    ? html`<span class="pill ${String(saved[sec]).toLowerCase()}">${saved[sec]}</span>`
-                    : html`<div class="readonly">${saved[sec]}</div>`}</div>`
-                )}
-              ${!allSections.some((sec) => String(saved[sec] || "").trim()) && html`<div class="muted">${st.off ? "No journal needed for this day." : "Nothing written for this day."}</div>`}
-            </div>`
-          : day?.notes
-          ? html`<div class="readonly">${day.notes.split("\n").map((l) => (l.trim().endsWith(":") && l.trim().length < 40 ? html`<div class="blue strong">${l}</div>` : html`<div>${l || html`<br />`}</div>`))}</div>`
-          : html`<div class="muted">${st.off ? "No trading this day — no journal needed. Press Edit if you still want to write something." : "No notes for this day. Press Edit to write one."}</div>`}
-      <//>
-
-      <${Card} title="Emotions / personal notes">
-        ${canEdit
-          ? html`<${TextArea} value=${day?.emotions || ""} minRows=${8} placeholder="Empty your head here..." onInput=${setEmotions} />`
-          : html`<div class="readonly">${day?.emotions || html`<span class="muted">No personal notes.</span>`}</div>`}
-      <//>
-      </div>
-
-      <div class="area-side stack">
-        <${Card} title="My trading rules" actions=${html`<button class="btn small ghost" onClick=${() => (location.hash = "#/setups")}><${Icon} name="edit" size=${14} />${d.trading_rules.length ? "Edit" : "Add"}</button>`}>
-          ${d.trading_rules.length
-            ? html`<div class="stack">${ruleSections(d.trading_rules).map((sec) => html`<div>
-                ${sec.title !== null && html`<div class="rules-title">${sec.title}</div>`}
-                <ol class="rules-read">${sec.items.map((r) => html`<li>${r}</li>`)}</ol>
-              </div>`)}</div>`
-            : html`<div class="muted">No rules yet. Add them in the Setups page to see them here every day.</div>`}
-        <//>
-
-        <${Card}
-          title="Trades this day"
-          actions=${html`${dayTrades.length > openToday && html`<span class="${dayPnl >= 0 ? "pos" : "neg"} strong">${money(dayPnl, 0, true)}</span>`}<button class="btn small primary" onClick=${() => setTform({ log: logPick, index: null })}><${Icon} name="plus" size=${14} />Add trade</button>`}
-        >
-          ${dayTrades.length
-            ? html`<div class="mini-trades">${dayTrades.map(
-                (t) => html`<div class="mini-trade"><div><div class="strong">${t.Symbole} · ${t.Setup || "—"} <span class="muted">${normDirection(t.Direction)}</span></div><div class="muted small-t">${t.log}${t.Note ? " · " + t.Note : ""}</div></div>
-                  <div class="row gap-s"><div class="right">${isOpen(t) ? html`<span class="pill open">Open</span>` : html`<div class="strong ${t.PnL >= 0 ? "pos" : "neg"}">${money(t.PnL, 0, true)}</div><div class="muted small-t">${fmtR(t.R, true)}</div>`}</div>
-                  <div class="mini-actions"><button class="icon-btn" aria-label="Edit trade" onClick=${() => setTform({ log: t.log, index: t._i, row: d.trade_logs[t.log][t._i] })}><${Icon} name="edit" size=${15} /></button><button class="icon-btn" aria-label="Delete trade" onClick=${() => delTrade(t)}><${Icon} name="trash" size=${15} /></button></div></div></div>`
-              )}</div>`
-            : html`<div class="muted">No trades logged for this day.</div>`}
-        <//>
-
-      </div>
+    <div class="cust-bar">
+      ${custom
+        ? html`<span class="muted small-t">Drag the handles, or use the arrows and the column menu.${hidden.length ? " Add a widget back:" : " All widgets are shown."}</span>
+            ${hidden.map((id) => html`<button class="chip" onClick=${() => place(id, WHOME[id], null)}><${Icon} name="plus" size=${13} />${WTITLE[id]}</button>`)}
+            <button class="btn small ghost" onClick=${resetLayout}>Reset layout</button>
+            <button class="btn small primary" onClick=${() => setCustom(false)}><${Icon} name="check" size=${14} />Done</button>`
+        : html`<button class="btn small ghost" onClick=${() => setCustom(true)}><${Icon} name="settings" size=${14} />Customize layout</button>`}
     </div>
 
+    <div class="journal-grid ${st.off && !dayTrades.length && !custom ? "is-off" : ""} ${solo ? "solo" : ""}">
+      ${Zone("top")}${Zone("left")}${Zone("right")}
+    </div>
     ${viewImg && html`<${Modal} title="News" wide=${true} onClose=${() => setViewImg(false)}><img class="full-img" src=${imgSrc(img)} alt="News" /><//>`}
     ${showTpl && html`<${TemplateEditor} onClose=${() => setShowTpl(false)} />`}
     ${tform && html`<${TradeForm} initial=${tform.row} date=${date} pickLog=${true} defaultLog=${tform.log} onClose=${() => setTform(null)} onSave=${(row, lg) => (saveTrade(row, tform.index == null ? lg : tform.log, tform.index), setTform(null))} />`}

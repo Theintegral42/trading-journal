@@ -13,6 +13,7 @@ export function emptyData() {
     journals: {},
     weekly_news: {},
     journal_template: DEFAULT_TEMPLATE,
+    journal_layout: defaultJournalLayout(), // widgets du Journal : { top, left, right } (listes d'identifiants)
     journal_fields: defaultJournalFields(), // sections du journal : { name, type: "text" | "choice", options? }
     trading_notes: { General: "" },
     log_targets: {},
@@ -95,6 +96,7 @@ export function normalize(raw) {
   d.weekly_news = raw.weekly_news || {};
   d.journal_template = raw.journal_template || DEFAULT_TEMPLATE;
   d.journal_fields = normFields(raw.journal_fields, d.journal_template);
+  d.journal_layout = normLayout(raw.journal_layout);
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
@@ -194,6 +196,7 @@ export function serialize(data) {
     weekly_news: data.weekly_news,
     journal_template: data.journal_template,
     journal_fields: data.journal_fields,
+    journal_layout: data.journal_layout,
     trading_notes: data.trading_notes,
     log_targets: data.log_targets,
     log_target_cur: data.log_target_cur,
@@ -241,6 +244,22 @@ export function journalFilled(day, sections) {
   if (!day) return false;
   const f = day.fields || {};
   return sections.some((s) => String(f[s] || "").trim());
+}
+
+// Widgets de la page Journal : chaque encadré se place dans "top" (pleine largeur), "left" ou "right", ou est masqué.
+export const JOURNAL_WIDGETS = ["news", "plan", "emotions", "rules", "setups", "trades"];
+export const JOURNAL_ZONES = ["top", "left", "right"];
+export const defaultJournalLayout = () => ({ top: ["news"], left: ["plan", "emotions"], right: ["rules", "setups", "trades"] });
+export function normLayout(raw) {
+  if (!raw || typeof raw !== "object") return defaultJournalLayout();
+  const seen = new Set();
+  const out = { top: [], left: [], right: [] };
+  for (const z of JOURNAL_ZONES) {
+    for (const id of Array.isArray(raw[z]) ? raw[z] : []) {
+      if (JOURNAL_WIDGETS.includes(id) && !seen.has(id)) { seen.add(id); out[z].push(id); }
+    }
+  }
+  return out;
 }
 
 // Sections du journal : texte libre ou choix de réponses. Par défaut : l'ancien modèle texte + les 3 choix + Observation.
