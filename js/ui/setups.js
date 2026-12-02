@@ -82,28 +82,28 @@ export function SetupsView() {
         const st = stats[name];
         const isEd = editing === name;
         const inList = d.setup_options.includes(name);
-        return html`<${Card} key=${name} title=${name}
+        return html`<${Card} key=${name} title=${name} class="setup-card"
           actions=${html`${isEd && html`<button class="btn small ghost" onClick=${() => setModal({ mode: "rename", name })}><${Icon} name="edit" size=${14} />Rename</button>`}
             ${isEd && !used.has(name) && html`<button class="btn small danger-ghost" aria-label="Delete setup" onClick=${() => remove(name)}><${Icon} name="trash" size=${14} /></button>`}
             <button class="btn small ${isEd ? "primary" : "ghost"}" onClick=${() => setEditing(isEd ? null : name)}>${isEd ? "Done" : "Edit"}</button>`}>
+          ${isEd
+            ? html`<div class="stack">
+                <div class="cond-box"><div class="cond-head"><${Icon} name="check" size=${15} />Conditions</div><${TextArea} value=${pb.conditions || ""} minRows=${6} placeholder=${"One condition per line, e.g.\n- Price sweeps the Asia low\n- Displacement back above the range\n- FVG left behind"} onInput=${(v) => setNote(name, "conditions", v)} /></div>
+                <div><${Label}>Notes (management, invalidation, mistakes to avoid)<//><${TextArea} value=${pb.notes || ""} minRows=${3} onInput=${(v) => setNote(name, "notes", v)} /></div>
+                <div class="muted small-t">Markdown supported: - lists, **bold**, # titles</div>
+              </div>`
+            : html`<div class="stack">
+                ${(pb.conditions || "").trim()
+                  ? html`<div class="cond-box"><div class="cond-head"><${Icon} name="check" size=${15} />Conditions</div><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(pb.conditions) }}></div></div>`
+                  : html`<div class="cond-box blank"><div class="cond-head"><${Icon} name="check" size=${15} />Conditions</div><div class="muted">No conditions written yet. <button class="link" onClick=${() => setEditing(name)}>Add them</button></div></div>`}
+                ${(pb.notes || "").trim() && html`<div class="notes-box"><${Label}>Notes<//><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(pb.notes) }}></div></div>`}
+              </div>`}
           <div class="setup-stats">
             ${st
               ? html`<span class="pill">${st.trades} trade${st.trades === 1 ? "" : "s"}</span><span class="pill">${st.wr.toFixed(0)}% win</span><span class="pill ${tone(st.pnl)}">${money(st.pnl, 0, true)}</span><span class="pill ${tone(st.r)}">${fmtR(st.r / st.trades, true)} avg</span>`
               : html`<span class="muted small-t">${used.has(name) ? "Open trades only so far" : "No trades with this setup yet"}</span>`}
             ${!inList && html`<span class="pill">not in your Setup list</span>`}
           </div>
-          ${isEd
-            ? html`<div class="stack">
-                <div><${Label}>Conditions<//><${TextArea} value=${pb.conditions || ""} minRows=${6} placeholder=${"One condition per line, e.g.\n- Price sweeps the Asia low\n- Displacement back above the range\n- FVG left behind"} onInput=${(v) => setNote(name, "conditions", v)} /></div>
-                <div><${Label}>Notes (management, invalidation, mistakes to avoid)<//><${TextArea} value=${pb.notes || ""} minRows=${3} onInput=${(v) => setNote(name, "notes", v)} /></div>
-                <div class="muted small-t">Markdown supported: - lists, **bold**, # titles</div>
-              </div>`
-            : html`<div class="stack">
-                ${(pb.conditions || "").trim()
-                  ? html`<div><${Label}>Conditions<//><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(pb.conditions) }}></div></div>`
-                  : html`<div class="muted">No conditions written yet. <button class="link" onClick=${() => setEditing(name)}>Add them</button></div>`}
-                ${(pb.notes || "").trim() && html`<div><${Label}>Notes<//><div class="md" dangerouslySetInnerHTML=${{ __html: renderMarkdown(pb.notes) }}></div></div>`}
-              </div>`}
         <//>`;
       })}
     </div>
