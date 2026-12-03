@@ -2,11 +2,12 @@ import { html, useState } from "../lib/preact-htm.js";
 import { useStore, mutate, mainRows } from "../store.js";
 import { dayOf, logNames } from "../data.js";
 import { money, num, round2, todayStr, addDays, parseDate, displayFactor, displaySymbol, baseCurrency } from "../util.js";
-import { uid, tierRisk, balanceOf, analyze } from "../plan.js";
+import { uid, tierRisk, tierPct, balanceOf, analyze } from "../plan.js";
 import { KINDS, autoEvents, eventsInRange, daysFromToday } from "../events.js";
-import { Icon, Card, Modal, Field, Select, TextArea, ChartCanvas, toast, confirmDialog } from "./components.js";
+import { Icon, Card, Modal, Field, Select, Segmented, TextArea, ChartCanvas, toast, confirmDialog } from "./components.js";
 
 const GREEN = "#22c55e", BLUE = "#60a5fa", GREY = "#64748b", AMBER = "#fbbf24";
+const pctStr = (v) => String(Number(v.toFixed(2)));
 const tone = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 
 function Kpi({ label, value, tone: t = "", sub }) {
@@ -140,8 +141,8 @@ export function PlanView() {
               return html`<div class="tier ${cls}">
                 <button class="tick ${t.done ? "on" : ""}" aria-label=${t.done ? "Untick milestone" : "Tick milestone"} aria-pressed=${t.done} onClick=${() => toggle(t.id)}>${t.done && html`<${Icon} name="check" size=${18} />`}</button>
                 <div class="tier-main">
-                  <div class="tier-target">${money(t.target, 0)}</div>
-                  <div class="muted small-t">Max risk <strong>${money(tierRisk(plan, t), 0)}</strong>${t.risk != null ? " (custom)" : ` (${plan.risk_pct}%)`}</div>
+                  <div class="tier-target">${money(t.target, 0)}${plan.start_balance > 0 && html` <span class="muted small-t">${t.target >= plan.start_balance ? "+" : ""}${pctStr(((t.target - plan.start_balance) / plan.start_balance) * 100)}%</span>`}</div>
+                  <div class="muted small-t">Max risk <strong>${money(tierRisk(plan, t), 0)}</strong> (${pctStr(tierPct(plan, t))}%${t.risk != null ? " · custom" : t.risk_pct != null ? " · custom" : ""})</div>
                 </div>
                 <div class="tier-body">
                   <div class="strong">${t.label || html`<span class="muted">No title</span>`}</div>
@@ -282,13 +283,29 @@ function TierModal({ id, onClose }) {
   const s = useStore();
   const plan = s.data.plan;
   const existing = id ? plan.tiers.find((t) => t.id === id) : null;
-  const [f, setF] = useState(() => ({ target: existing ? String(existing.target) : "", risk: existing && existing.risk != null ? String(existing.risk) : "", label: existing?.label || "", note: existing?.note || "" }));
-  const set = (p) => setF((x) => ({ ...x, ...p }));
-  const autoRisk = num(f.target) > 0 ? round2((num(f.target) * plan.risk_pct) / 100) : 0;
-  const valid = num(f.target) > 0;
   const cur = baseCurrency();
+  const start = plan.start_balance;
+  const [f, setF] = useState(() => ({
+    target: existing ? String(existing.target) : "", tmode: "amount", tpct: "",
+    runit: existing && existing.risk != null ? "$" : "%",
+    rval: existing ? (existing.risk != null ? String(existing.risk) : existing.risk_pct != null ? String(existing.risk_pct) : "") : "",
+    label: existing?.label || "", note: existing?.note || "",
+  }));
+  const set = (p) => setF((x) => ({ ...x, ...p }));
+  // objectif : montant direct, ou % de croissance par rapport au point de départ
+  const target = f.tmode === "pct" ? (String(f.tpct).trim() === "" ? 0 : round2(start * (1 + num(f.tpct) / 100))) : num(f.target);
+  const setTmode = (m) => {
+    if (m === f.tmode) return;
+    if (m === "pct") set({ tmode: m, tpct: target > 0 && start > 0 ? pctStr(((target - start) / start) * 100) : "" });
+    else set({ tmode: m, target: target > 0 ? String(target) : "" });
+  };
+  // risque par trade : montant, ou % du compte du palier (vide = % par défaut du plan)
+  const rnum = String(f.rval).trim() === "" ? null : num(f.rval);
+  const riskAmt = rnum == null ? round2((target * plan.risk_pct) / 100) : f.runit === "%" ? round2((target * rnum) / 100) : rnum;
+  const riskPct = target > 0 ? (riskAmt / target) * 100 : 0;
+  const valid = target > 0 && (rnum == null || rnum >= 0);
   const save = () => {
-    const row = { target: num(f.target), risk: String(f.risk).trim() === "" ? null : num(f.risk), label: f.label.trim(), note: f.note.trim() };
+    const row = { target, risk: rnum != null && f.runit === "$" ? rnum : null, risk_pct: rnum != null && f.runit === "%" ? rnum : null, label: f.label.trim(), note: f.note.trim() };
     mutate((x) => {
       if (existing) Object.assign(x.plan.tiers.find((t) => t.id === id), row);
       else x.plan.tiers.push({ id: uid(), done: false, date: "", ...row });
@@ -298,15 +315,28 @@ function TierModal({ id, onClose }) {
   };
   return html`<${Modal} title=${existing ? "Edit milestone" : "Add milestone"} onClose=${onClose} small=${true}>
     <div class="stack">
-      <${Field} label=${`Target account (${cur})`}><input class="input" inputmode="decimal" placeholder="e.g. 20000" value=${f.target} onInput=${(e) => set({ target: e.target.value })} /><//>
-      <${Field} label=${`Max risk per trade (${cur})`} hint=${`Leave empty to use ${plan.risk_pct}% of the target${autoRisk ? " = " + money(autoRisk, 0) : ""}`}><input class="input" inputmode="decimal" placeholder=${autoRisk ? String(autoRisk) : "auto"} value=${f.risk} onInput=${(e) => set({ risk: e.target.value })} /><//>
+      <div class="field"><span class="field-label">Target account</span>
+        <div class="row gap-s">
+          <${Segmented} value=${f.tmode} options=${[{ value: "amount", label: cur }, { value: "pct", label: "% growth" }]} onChange=${setTmode} />
+          ${f.tmode === "amount"
+            ? html`<input class="input" style="flex:1" inputmode="decimal" placeholder="e.g. 20000" value=${f.target} onInput=${(e) => set({ target: e.target.value })} />`
+            : html`<input class="input" style="flex:1" inputmode="decimal" placeholder="e.g. 33" value=${f.tpct} onInput=${(e) => set({ tpct: e.target.value })} />`}
+        </div>
+        <span class="hint">${f.tmode === "pct" ? `Growth over your starting point of ${money(start, 0)}${target > 0 ? " = " + money(target, 0) : ""}` : target > 0 && start > 0 ? `${target >= start ? "+" : ""}${pctStr(((target - start) / start) * 100)}% vs your starting point of ${money(start, 0)}` : ""}</span>
+      </div>
+      <div class="field"><span class="field-label">Max risk per trade</span>
+        <div class="row gap-s">
+          <${Segmented} value=${f.runit} options=${[{ value: "%", label: "% of account" }, { value: "$", label: cur }]} onChange=${(v) => set({ runit: v })} />
+          <input class="input" style="flex:1" inputmode="decimal" placeholder=${f.runit === "%" ? `${plan.risk_pct} (plan default)` : target > 0 ? String(round2((target * plan.risk_pct) / 100)) : "auto"} value=${f.rval} onInput=${(e) => set({ rval: e.target.value })} />
+        </div>
+        <span class="hint">${target > 0 ? `= ${money(riskAmt, 0)} per trade (${pctStr(riskPct)}% of ${money(target, 0)})` : "Enter a target first"}${rnum == null ? ` · empty = plan default ${plan.risk_pct}%` : ""}</span>
+      </div>
       <${Field} label="Title"><input class="input" placeholder="e.g. First milestone" value=${f.label} onInput=${(e) => set({ label: e.target.value })} /><//>
       <${Field} label="Note"><input class="input" placeholder="Optional" value=${f.note} onInput=${(e) => set({ note: e.target.value })} /><//>
     </div>
     <div class="row end gap" style="margin-top:18px"><button class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${!valid} onClick=${save}>${existing ? "Save" : "Add"}</button></div>
   <//>`;
 }
-
 function PlanSettings({ onClose }) {
   const s = useStore();
   const d = s.data;

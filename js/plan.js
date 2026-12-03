@@ -22,7 +22,7 @@ export function defaultPlan() {
     rules: "",
     ev_custom: [], // jours No-trade ajoutés à la main : { id, date, title, note }
     ev_over: {}, // modifications des événements automatiques : { [clé]: { hidden, title, note } }
-    tiers: DEFAULT_TIERS.map(([target, label]) => ({ id: uid(), target, risk: null, label, done: false, date: "", note: "" })),
+    tiers: DEFAULT_TIERS.map(([target, label]) => ({ id: uid(), target, risk: null, risk_pct: null, label, done: false, date: "", note: "" })),
   };
 }
 
@@ -37,6 +37,7 @@ export function normPlan(raw) {
           id: t.id || uid(),
           target: num(t.target),
           risk: t.risk === null || t.risk === undefined || t.risk === "" ? null : num(t.risk),
+          risk_pct: t.risk_pct === null || t.risk_pct === undefined || t.risk_pct === "" ? null : num(t.risk_pct),
           label: t.label || "",
           done: !!t.done,
           date: t.date || "",
@@ -62,8 +63,10 @@ export function normPlan(raw) {
   };
 }
 
-// Risque max par trade d'un palier : valeur personnalisée, sinon % du compte cible.
-export const tierRisk = (plan, t) => (t.risk != null ? t.risk : round2((t.target * plan.risk_pct) / 100));
+// Risque max par trade d'un palier : montant personnalisé, sinon % propre au palier, sinon % du plan, appliqué au compte cible.
+export const tierRisk = (plan, t) => (t.risk != null ? t.risk : round2((t.target * (t.risk_pct != null ? t.risk_pct : plan.risk_pct)) / 100));
+// Même risque exprimé en % du compte du palier.
+export const tierPct = (plan, t) => (t.risk != null ? (t.target > 0 ? (t.risk / t.target) * 100 : 0) : t.risk_pct != null ? t.risk_pct : plan.risk_pct);
 
 // Solde du compte et courbe (solde de départ + P&L cumulé du log choisi). `rows` : trades triés par date.
 export function balanceOf(plan, rows) {
