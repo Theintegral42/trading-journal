@@ -131,5 +131,48 @@ async function pruneBackups() {
   }
 }
 
+// ---------- pièces jointes (images, documents) : un fichier par pièce dans le dossier d'application ----------
+const pathOf = (p) => ":/" + p.split("/").map(enc).join("/");
+const BLOCK = 4 * 1024 * 1024;
+
+export async function putBlob(path, blob) {
+  if (blob.size <= BLOCK) {
+    const res = await graph(`${pathOf(path)}:/content`, { method: "PUT", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob });
+    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+    return;
+  }
+  // gros fichier : session d'envoi par morceaux (multiples de 320 Kio)
+  const s = await graph(`${pathOf(path)}:/createUploadSession`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+  if (!s.ok) throw new Error(`Upload failed (${s.status})`);
+  const { uploadUrl } = await s.json();
+  const CH = 320 * 1024 * 10;
+  for (let start = 0; start < blob.size; start += CH) {
+    const end = Math.min(start + CH, blob.size);
+    let r;
+    try {
+      r = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${start}-${end - 1}/${blob.size}` }, body: blob.slice(start, end) });
+    } catch (e) {
+      throw new Offline(e.message);
+    }
+    if (!r.ok && r.status !== 202) throw new Error(`Upload failed (${r.status})`);
+  }
+}
+
+export async function getBlob(path) {
+  const m = await graph(pathOf(path));
+  if (m.status === 404) return null;
+  if (!m.ok) throw new Error(`OneDrive ${m.status}`);
+  const meta = await m.json();
+  const url = meta["@microsoft.graph.downloadUrl"];
+  let res;
+  try {
+    res = url ? await fetch(url) : await graph(`${pathOf(path)}:/content`);
+  } catch (e) {
+    throw new Offline(e.message);
+  }
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  return res.blob();
+}
+
 // Single entry point for OneDrive access (replaceable in tests).
-export const api = { getMeta, download, upload, putBackup };
+export const api = { getMeta, download, upload, putBackup, putBlob, getBlob };

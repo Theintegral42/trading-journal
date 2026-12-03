@@ -15,6 +15,7 @@ export const store = {
 };
 
 const listeners = new Set();
+export const hooks = { afterSync: [] }; // ex. envoi des pièces jointes après une synchronisation réussie
 // Devise d'affichage globale : convertit les montants de trading (devise de base) vers USD ou CAD.
 function applyDisplay(d) {
   const s = d.settings || {};
@@ -155,6 +156,7 @@ export async function syncNow() {
     } while (again);
     store.sync.lastSync = Date.now();
     setStatus("synced");
+    hooks.afterSync.forEach((f) => { try { f(); } catch (e2) { console.warn(e2); } });
   } catch (e) {
     if (e instanceof cloud.AuthRequired) setStatus("auth", "Session expired — sign in again");
     else if (e instanceof cloud.Offline || !navigator.onLine) setStatus("offline", "Offline — changes are kept on this device");

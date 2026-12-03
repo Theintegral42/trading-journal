@@ -12,7 +12,7 @@ export const CONFIG = {
   fileName: "trading_journal_data.json",
   backupsFolder: "backups",
   keepBackups: 14,
-  appVersion: "2.15.2",
+  appVersion: "2.16.0",
 };
 
 export function getClientId() {

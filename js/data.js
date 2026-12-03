@@ -1,7 +1,7 @@
 // Modèle de données — 100 % compatible avec le JSON de l'app Streamlit d'origine.
 import { num, round2, parseDate, fmtDate } from "./util.js";
 import { DEFAULT_ACCOUNTS, DEFAULT_CLASSES } from "./invest.js";
-import { defaultPlan, normPlan } from "./plan.js";
+import { defaultPlan, normPlan, uid } from "./plan.js";
 
 export const COLUMNS = ["Date", "Symbole", "Setup", "Direction", "Risque", "RR", "Résultat", "PnL", "R", "Note"];
 export const DEFAULT_TEMPLATE = "Date: {date}\n\nHTF Context: \nLevels: \n\nLong scenario if: \nShort scenario if: \n\nNote: \n";
@@ -15,7 +15,10 @@ export function emptyData() {
     journal_template: DEFAULT_TEMPLATE,
     journal_widgets: defaultJournalWidgets(), // widgets du Journal : ordre, largeur, hauteur
     journal_fields: defaultJournalFields(), // sections du journal : { name, type: "text" | "choice", options? }
-    trading_notes: { General: "" },
+    trading_notes: { General: "" }, // ancien format (un texte par dossier), conservé tel quel
+    notes: [], // notes : { id, title, folder, body (markdown), created, updated }
+    note_folders: ["General"],
+    attachments: {}, // pièces jointes des notes : { [id]: { name, type, size, added } } (les fichiers sont stockés à part)
     log_targets: {},
     log_target_cur: {}, // devise dans laquelle chaque cible a été saisie
     log_kind: {}, // "live" | "backtest" par log (non défini : deviné d'après le nom)
@@ -98,6 +101,7 @@ export function normalize(raw) {
   d.journal_fields = normFields(raw.journal_fields, d.journal_template);
   d.journal_widgets = normWidgets(raw.journal_widgets, raw.journal_layout);
   d.trading_notes = raw.trading_notes && Object.keys(raw.trading_notes).length ? raw.trading_notes : { General: "" };
+  normNotes(d, raw);
   d.log_targets = raw.log_targets || {};
   d.log_target_cur = raw.log_target_cur || {};
   d.log_kind = raw.log_kind && typeof raw.log_kind === "object" ? raw.log_kind : {};
@@ -198,6 +202,9 @@ export function serialize(data) {
     journal_fields: data.journal_fields,
     journal_widgets: data.journal_widgets,
     trading_notes: data.trading_notes,
+    notes: data.notes,
+    note_folders: data.note_folders,
+    attachments: data.attachments,
     log_targets: data.log_targets,
     log_target_cur: data.log_target_cur,
     log_kind: data.log_kind,
@@ -220,9 +227,36 @@ export function serialize(data) {
   });
 }
 
+// ---------- Notes ----------
+// Ancien format : un texte par dossier -> chaque texte devient une note du dossier. Nouveau format : liste de notes.
+function normNotes(d, raw) {
+  const now = Date.now();
+  let notes;
+  if (Array.isArray(raw.notes)) {
+    const seen = new Set();
+    notes = raw.notes
+      .filter((n) => n && typeof n === "object")
+      .map((n) => {
+        let id = String(n.id || uid());
+        while (seen.has(id)) id = uid();
+        seen.add(id);
+        return { id, title: String(n.title ?? "").trim() || "Untitled", folder: String(n.folder ?? "").trim() || "General", body: String(n.body ?? ""), created: Number(n.created) || now, updated: Number(n.updated) || Number(n.created) || now };
+      });
+  } else {
+    notes = Object.entries(d.trading_notes)
+      .filter(([, t]) => String(t || "").trim())
+      .map(([folder, body]) => ({ id: uid(), title: folder, folder, body: String(body), created: now, updated: now }));
+  }
+  const folders = [...(Array.isArray(raw.note_folders) ? raw.note_folders : Array.isArray(raw.notes) ? [] : Object.keys(d.trading_notes))].map((x) => String(x).trim()).filter(Boolean);
+  for (const n of notes) folders.push(n.folder);
+  folders.push("General");
+  d.notes = notes;
+  d.note_folders = [...new Set(folders)];
+  d.attachments = raw.attachments && typeof raw.attachments === "object" && !Array.isArray(raw.attachments) ? raw.attachments : {};
+}
 export function isEmptyData(d) {
   const noTrades = Object.values(d.trade_logs).every((l) => !l.length);
-  return noTrades && !Object.keys(d.journals).length && Object.values(d.trading_notes).every((t) => !t) && !d.inv_transactions.length && !d.inv_journal;
+  return noTrades && !Object.keys(d.journals).length && !d.notes.length && Object.values(d.trading_notes).every((t) => !t) && !d.inv_transactions.length && !d.inv_journal;
 }
 
 // ---------- Journal ----------

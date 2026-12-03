@@ -146,50 +146,93 @@ export async function imageToB64(file, maxW = 1800) {
   return url.split(",")[1];
 }
 
-// Mini rendu markdown (sûr : tout est échappé avant) pour les notes.
+// Rendu markdown (sûr : tout est échappé avant) pour les notes : titres, listes imbriquées, cases à cocher, tableaux,
+// citations / encadrés (callouts Obsidian), blocs de code, images et pièces jointes (att:ID), liens [[note]], #tags.
 export function renderMarkdown(src) {
-  const lines = escapeHtml(src || "").split("\n");
-  const out = [];
-  let inList = false;
-  const inline = (t) =>
-    t
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
+  const lines = String(src || "").replace(/\r/g, "").split("\n");
+  const inline = (raw) => {
+    let t = escapeHtml(raw);
+    const codes = [];
+    t = t.replace(/`([^`]+)`/g, (_, c) => (codes.push(c), `\u0000${codes.length - 1}\u0000`));
+    t = t
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  const closeList = () => {
-    if (inList) {
-      out.push("</ul>");
-      inList = false;
-    }
-  };
-  for (const raw of lines) {
-    const line = raw.trimEnd();
+      .replace(/~~([^~]+)~~/g, "<del>$1</del>")
+      .replace(/==([^=\s][^=]*)==/g, "<mark>$1</mark>");
+    t = t.replace(/!\[([^\]]*)\]\(att:([A-Za-z0-9_-]+)\)/g, (_, alt, id) => {
+      const m = alt.match(/^(.*)\|(\d{2,4})$/);
+      return `<img class="md-img" data-att="${id}" alt="${m ? m[1] : alt}"${m ? ` style="max-width:${m[2]}px"` : ""} />`;
+    });
+    t = t.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, '<img class="md-img" src="$2" alt="$1" referrerpolicy="no-referrer" />');
+    t = t.replace(/\[([^\]]+)\]\(att:([A-Za-z0-9_-]+)\)/g, '<a href="#" class="md-att" data-att="$2">$1</a>');
+    t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+|mailto:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    t = t.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name, alias) => `<a href="#" class="md-wiki" data-note="${name.trim()}">${(alias || name).trim()}</a>`);
+    // #tags : seulement dans le texte, jamais dans les attributs des balises
+    t = t.split(/(<[^>]*>)/).map((seg, i) => (i % 2 ? seg : seg.replace(/(^|\s)#(?=[\p{L}\d_/-]*\p{L})([\p{L}\d_][\p{L}\d_/-]*)/gu, '$1<span class="md-tag">#$2</span>'))).join("");
+    return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+  };  const out = [];
+  let stack = []; // listes ouvertes : { indent, tag }
+  const closeLists = () => { while (stack.length) out.push(`</li></${stack.pop().tag}>`); };
+  const indentOf = (s) => s.match(/^[ \t]*/)[0].replace(/\t/g, "    ").length;
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l) && l.includes("-");
+  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
     let m;
-    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
-      closeList();
-      out.push(`<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`);
-    } else if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) {
-      if (!inList) {
-        out.push("<ul>");
-        inList = true;
+    if ((m = line.match(/^\s*```(.*)$/))) { // bloc de code
+      closeLists();
+      const buf = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i]);
+      out.push(`<pre class="md-code"><code>${escapeHtml(buf.join("\n"))}</code></pre>`);
+    } else if (isRow(line) && i + 1 < lines.length && isSep(lines[i + 1])) { // tableau
+      closeLists();
+      const head = cells(line);
+      const al = cells(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "left"));
+      i++;
+      const body = [];
+      while (i + 1 < lines.length && isRow(lines[i + 1])) body.push(cells(lines[++i]));
+      out.push(`<div class="md-table"><table><thead><tr>${head.map((c, k) => `<th style="text-align:${al[k] || "left"}">${inline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, k) => `<td style="text-align:${al[k] || "left"}">${inline(r[k] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+    } else if (/^\s*>/.test(line)) { // citation / callout
+      closeLists();
+      const buf = [line.replace(/^\s*>\s?/, "")];
+      while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1])) buf.push(lines[++i].replace(/^\s*>\s?/, ""));
+      const c = buf[0].match(/^\[!(\w+)\][+-]?\s*(.*)$/);
+      if (c) out.push(`<div class="md-callout ${c[1].toLowerCase()}"><div class="md-callout-t">${inline(c[2] || c[1][0].toUpperCase() + c[1].slice(1))}</div>${renderMarkdown(buf.slice(1).join("\n"))}</div>`);
+      else out.push(`<blockquote>${renderMarkdown(buf.join("\n"))}</blockquote>`);
+    } else if ((m = line.match(/^(\s*)([-*+•]|\d+[.)])\s+(.*)$/)) && !/^\s*[-*]{3,}\s*$/.test(line)) { // liste (imbriquée)
+      const n = indentOf(m[1]);
+      const tag = /\d/.test(m[2]) ? "ol" : "ul";
+      let body = m[3];
+      let task = "";
+      const tk = body.match(/^\[([ xX])\]\s+(.*)$/);
+      if (tk) { task = `<input type="checkbox" disabled${tk[1] !== " " ? " checked" : ""} /> `; body = tk[2]; }
+      const top = stack[stack.length - 1];
+      if (!top || n > top.indent) { out.push(`<${tag}>`); stack.push({ indent: n, tag }); }
+      else {
+        while (stack.length > 1 && stack[stack.length - 1].indent > n) out.push(`</li></${stack.pop().tag}>`);
+        const t2 = stack[stack.length - 1];
+        if (t2.tag !== tag) { out.push(`</li></${t2.tag}><${tag}>`); t2.tag = tag; } else out.push("</li>");
       }
-      out.push(`<li>${inline(m[1])}</li>`);
-    } else if (/^---+$/.test(line)) {
-      closeList();
+      out.push(`<li${task ? ' class="task"' : ""}>${task}${inline(body)}`);
+    } else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
+      closeLists();
+      const lv = Math.min(m[1].length + 1, 6);
+      out.push(`<h${lv}>${inline(m[2])}</h${lv}>`);
+    } else if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      closeLists();
       out.push("<hr/>");
     } else if (line.trim() === "") {
-      closeList();
+      closeLists();
       out.push("<div class='md-gap'></div>");
     } else {
-      closeList();
+      closeLists();
       out.push(`<p>${inline(line)}</p>`);
     }
   }
-  closeList();
+  closeLists();
   return out.join("");
 }
-
 // Parser CSV minimal (guillemets, séparateur , ou ;)
 export function parseCSV(text) {
   text = text.replace(/^\uFEFF/, "");
