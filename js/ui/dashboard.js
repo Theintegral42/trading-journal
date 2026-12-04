@@ -254,7 +254,7 @@ export function DashboardView() {
       },
     },
   ];
-  // --- comparaison Live vs Backtest (tous les logs de chaque type, quel que soit "Include in Main") ---
+  // --- comparaison Live vs Backtest (logs inclus dans Main, par type) ---
   const closedOf = (k) => kindRows(d, k).filter((r) => dayOf(r) && !isOpen(r));
   const cmp = ["live", "backtest"].map((k) => {
     const list = closedOf(k);
@@ -335,7 +335,7 @@ export function DashboardView() {
         ${crows.length > 0 && html`<div class="muted small-t curve-tip">Tip: drag across the chart to zoom on a period.</div>`}
       <//>
 
-      ${hasBt && html`<${Card} title=${html`Live vs Backtest`} class="span-2" actions=${html`<span class="muted small-t">All logs of each type</span><${Segmented} value=${cmpMetric} options=${[{ value: "$", label: displayCurrency() }, { value: "R", label: "R" }]} onChange=${setCmpMetric} />`}>
+      ${hasBt && html`<${Card} title=${html`Live vs Backtest`} class="span-2" actions=${html`<span class="muted small-t">Logs included in Main</span><${Segmented} value=${cmpMetric} options=${[{ value: "$", label: displayCurrency() }, { value: "R", label: "R" }]} onChange=${setCmpMetric} />`}>
         ${cLive.rows.length + cBt.rows.length === 0
           ? html`<div class="muted" style="padding:30px 0;text-align:center">No closed trades yet. Mark each trade log as Live account or Backtest in the Trade Log tab.</div>`
           : html`<div class="cmp-grid">

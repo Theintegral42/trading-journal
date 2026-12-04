@@ -167,9 +167,9 @@ export function computeMain(data) {
   return combineLogs(data, Object.keys(data.trade_logs).filter((n) => n !== "Main" && data.log_linked[n] !== false));
 }
 
-// Tous les trades des logs d'un type ("live" ou "backtest"), quel que soit "Include in Main".
+// Trades des logs d'un type ("live" ou "backtest") qui sont inclus dans Main ("Include in Main" coché).
 export function kindRows(data, kind) {
-  return combineLogs(data, Object.keys(data.trade_logs).filter((n) => n !== "Main" && logKind(data, n) === kind));
+  return combineLogs(data, Object.keys(data.trade_logs).filter((n) => n !== "Main" && data.log_linked[n] !== false && logKind(data, n) === kind));
 }
 
 export function withCumulative(rows) {
